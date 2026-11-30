@@ -14,7 +14,7 @@ Layers:
 | 1 | Register / login / logout / sessions / revoke | S, C | `server/tests/auth.rs`, client-core auth || ✅ |
 | 2 | First user becomes admin; registration modes (open/invite/approval/closed) | S | auth, admin || ✅ |
 | 3 | TOTP 2FA + recovery codes | S | `auth.rs::totp_flow` || ✅ |
-| 4 | Passkeys (WebAuthn) ceremony endpoints | S | webauthn || ⚠️ ceremony/rejection paths only (no hardware authenticator in CI) |
+| 4 | Passkeys (WebAuthn) ceremony endpoints | S | webauthn || ✅ full flows with a software authenticator (register, 2FA, passwordless, replay/origin/clone rejection) |
 | 5 | CSRF for cookie auth; WS origin check | S | `auth.rs::csrf_required_for_cookie_auth` || ✅ |
 | 6 | Profile: display name, bio, pronouns, avatar, banner, accent, name styles | S, E | `auth.rs::profile_update…`, uploads || ✅ |
 | 7 | Profile effects + avatar decorations catalogue and equip | S, E | admin (cosmetics), users || ✅ |
@@ -35,7 +35,7 @@ Layers:
 | 22 | Threads and forum posts with tags | S | threads || ✅ |
 | 23 | Polls (vote, multiselect, expiry, results) | S | polls || ✅ |
 | 24 | Custom emoji and stickers | S, E | expressions || ✅ |
-| 25 | GIF libraries (user/guild), search, provider proxy | S | gifs || ✅ (no transcoding) |
+| 25 | GIF libraries (user/guild), search, provider proxy | S | gifs || ✅ GIF → animated WebP in-process (bounded) |
 | 26 | Typing indicators, presence, custom status, read states / unread | S, C | channels, client-core || ✅ |
 | 27 | Friends, blocks, DMs, group DMs | S | social || ✅ |
 | 28 | Search with filters | S | search || ✅ |
