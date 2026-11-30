@@ -19,7 +19,91 @@ use sqlx::Row;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route(r::CHANNEL_INVITES, post(create_invite))
-        .route(r::INVITE, get(get_invite).post(join))
+        .route(r::GUILD_INVITES, get(list_invites))
+        .route(r::INVITE, get(get_invite).post(join).delete(delete_invite))
+}
+
+/// GET guild invites (MANAGE_GUILD). Expired / used-up invites are omitted.
+async fn list_invites(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(g): Path<GuildId>,
+) -> ApiResult<axum::Json<Vec<Invite>>> {
+    state
+        .perms
+        .require_guild(auth.user_id, g, Permissions::MANAGE_GUILD)
+        .await?;
+    let codes: Vec<String> = sqlx::query_scalar(
+        "SELECT code FROM invites WHERE guild_id = $1
+           AND (expires_at IS NULL OR expires_at > now()) AND (max_uses IS NULL OR uses < max_uses)
+         ORDER BY created_at DESC LIMIT 1000",
+    )
+    .bind(g.0)
+    .fetch_all(&state.db)
+    .await?;
+    let mut out = Vec::with_capacity(codes.len());
+    for code in codes {
+        if let Some(inv) = load_invite(&state, &code).await? {
+            out.push(inv);
+        }
+    }
+    Ok(axum::Json(out))
+}
+
+/// DELETE an invite: its creator, or MANAGE_GUILD / MANAGE_CHANNELS holders.
+async fn delete_invite(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(code): Path<String>,
+) -> ApiResult<axum::http::StatusCode> {
+    let row: Option<(uuid::Uuid, Option<uuid::Uuid>, Option<uuid::Uuid>)> =
+        sqlx::query_as("SELECT guild_id, channel_id, inviter_id FROM invites WHERE code = $1")
+            .bind(&code)
+            .fetch_optional(&state.db)
+            .await?;
+    let (g, channel, inviter) = row.ok_or_else(|| ApiError::not_found("invite"))?;
+    let g = GuildId(g);
+    let access = state
+        .perms
+        .guild(auth.user_id, g)
+        .await
+        .map_err(|_| ApiError::not_found("invite"))?;
+    let own = inviter == Some(auth.user_id.0);
+    let manage_channel = match channel {
+        Some(c) => state
+            .perms
+            .channel(auth.user_id, ChannelId(c))
+            .await
+            .is_ok_and(|a| a.has(Permissions::MANAGE_CHANNELS)),
+        None => false,
+    };
+    if !own && !manage_channel {
+        access.require(Permissions::MANAGE_GUILD)?;
+    }
+    sqlx::query("DELETE FROM invites WHERE code = $1")
+        .bind(&code)
+        .execute(&state.db)
+        .await?;
+    db::audit(
+        &state.db,
+        g,
+        Some(auth.user_id),
+        AuditAction::InviteDelete,
+        Some(code.clone()),
+        serde_json::json!({}),
+        None,
+    )
+    .await?;
+    state
+        .dispatch(
+            Target::GuildPerm {
+                guild: g,
+                perm: Permissions::MANAGE_GUILD,
+            },
+            Event::InviteDelete { guild_id: g, code },
+        )
+        .await;
+    Ok(super::no_content())
 }
 
 async fn create_invite(
@@ -60,6 +144,16 @@ async fn create_invite(
     let inv = load_invite(&state, &code)
         .await?
         .ok_or_else(ApiError::internal)?;
+    db::audit(
+        &state.db,
+        guild,
+        Some(auth.user_id),
+        AuditAction::InviteCreate,
+        Some(code.clone()),
+        serde_json::json!({ "channel_id": channel, "max_uses": max_uses, "max_age_secs": max_age }),
+        None,
+    )
+    .await?;
     state
         .dispatch(
             Target::GuildPerm {
