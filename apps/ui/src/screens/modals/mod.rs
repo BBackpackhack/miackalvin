@@ -31,6 +31,8 @@ pub fn OverlayHost() -> impl IntoView {
         </Show>
         {move || ctx.ui.popout.get().map(|p| view! { <profile::UserPopout popout=p/> })}
         {move || ctx.ui.lightbox.get().map(|url| view! { <Lightbox url=url/> })}
+        // voice: participant menus, soundboard popover, incoming DM calls
+        <crate::screens::voice::VoiceOverlayHost/>
     }
 }
 

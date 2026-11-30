@@ -62,11 +62,12 @@ so `cargo build/clippy --workspace` work without a wasm toolchain.
 | `src/screens/shell/` | Shell grid, guild rail (folders, badges), channel & DM sidebars (voice participants), user panel, member list, friends home, connection banner |
 | `src/screens/chat/` | Chat header, windowed message list, message rendering (replies, attachments, embeds, reactions, polls, stickers, system messages, pending/failed), composer (uploads, autocomplete, edit-last) |
 | `src/screens/modals/` | Overlay host, create/join/invite/leave guild, profile popout & modal, command palette, shortcuts, lightbox |
-| `src/screens/settings/` | Account, Profile editor (live preview), Privacy (sessions, 2FA + QR), Appearance (themes, editor, import/export), Accessibility, Voice, Notifications, Keybinds, Language |
+| `src/screens/settings/` | Account, Profile editor (live preview), Privacy (sessions, 2FA + QR), Appearance (themes, editor, import/export), Accessibility, Voice & Video (`voice.rs`: devices, mic test, sensitivity, PTT keybind, camera preview), Notifications, Keybinds, Language |
 | `src/theme/` | Theme engine (`Appearance` → CSS vars), 8 built-in themes, colour/contrast maths |
 | `src/render/` | `render_markdown(content) -> AnyView` — interim tokenizer; swap point for `miackalvin-markdown` |
 | `src/effects/` | Profile effect renderers (particles canvas, gradient, overlay) |
-| `src/voice/` | `VoiceEngine` trait + `VoiceCtl` facade (engine plugs in via `install_engine`) |
+| `src/voice/` | `VoiceCtl` facade over `WebVoiceEngine`: join/leave, mute/deafen/PTT, camera & Go Live flags, watch/quality, soundboard, stage/moderation REST, synced `VoicePrefs`; `dom.rs` = video attach, fullscreen/PiP, mic monitor, camera preview |
+| `src/screens/voice/` | Call view (video grid, focus/pin, stream tiles, lobby), DM call dock, stage, control bar, sidebar voice panel + participants, soundboard, participant menu, incoming-call card |
 | `src/logic/` | Pure helpers with unit tests |
 | `src/i18n/` | String tables + `t!` macro |
 | `styles/` | `tokens.css` (every themeable token), base, components, layout, chat, screens |

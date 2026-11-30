@@ -1,4 +1,5 @@
-//! Accessibility, Voice & Video, Notifications, Keybinds and Language.
+//! Accessibility, Notifications, Keybinds and Language (Voice & Video lives
+//! in `voice.rs`).
 
 use crate::app::persist_appearance;
 use crate::components::*;
@@ -57,50 +58,6 @@ pub fn AccessibilitySettings() -> impl IntoView {
                 format=|v| format!("{}%", (v * 100.0).round())
                 on_input=move |v: f32| { a.update(|ap| ap.font_scale = v); persist_appearance(ctx); }
             />
-        </div>
-    }
-}
-
-#[component]
-pub fn VoiceSettings() -> impl IntoView {
-    let ctx = use_app();
-    let devices = vec![("default".to_string(), "Default".to_string())];
-    let engine = move || {
-        if ctx.voice.has_media.get() {
-            "Connected"
-        } else {
-            "Not loaded (signalling only)"
-        }
-    };
-    let input_volume = RwSignal::new(1.0f32);
-    let output_volume = RwSignal::new(1.0f32);
-    let sensitivity = RwSignal::new(0.4f32);
-    view! {
-        <h1>{t!("settings.voice")}</h1>
-        <div class="settings-section card">
-            <div class="row" style="gap:16px;flex-wrap:wrap">
-                <div class="grow"><Select label="Input device" value="default" options=devices.clone() on_change=|_| {}/></div>
-                <div class="grow"><Select label="Output device" value="default" options=devices.clone() on_change=|_| {}/></div>
-            </div>
-            <div class="field" style="margin-top:12px">
-                <span class="field-label">"Input volume"</span>
-                <Slider value=input_volume min=0.0 max=2.0 step=0.05 label="Input volume" format=|v| format!("{}%", (v * 100.0).round()) on_input=move |v| input_volume.set(v)/>
-            </div>
-            <div class="field">
-                <span class="field-label">"Output volume"</span>
-                <Slider value=output_volume min=0.0 max=2.0 step=0.05 label="Output volume" format=|v| format!("{}%", (v * 100.0).round()) on_input=move |v| output_volume.set(v)/>
-            </div>
-            <div class="field">
-                <span class="field-label">"Input sensitivity"</span>
-                <Slider value=sensitivity min=0.0 max=1.0 step=0.01 label="Input sensitivity" format=|v| format!("{}%", (v * 100.0).round()) on_input=move |v| sensitivity.set(v)/>
-            </div>
-            <SwitchRow title="Noise suppression" description="Filter background noise from your microphone." checked=true on_toggle=|_| {}/>
-            <SwitchRow title="Echo cancellation" checked=true on_toggle=|_| {}/>
-        </div>
-        <div class="settings-section">
-            <h3>"Engine"</h3>
-            <p>{engine}</p>
-            <p class="faint" style="font-size:.85rem">"Device selection, levels and processing are wired up when the media engine is installed."</p>
         </div>
     }
 }

@@ -5,6 +5,8 @@ mod appearance;
 mod other;
 mod privacy;
 mod profile;
+// voice: Voice & Video settings
+mod voice;
 
 use crate::app::sign_out;
 use crate::components::*;
@@ -106,7 +108,7 @@ pub fn SettingsView() -> impl IntoView {
                     SettingsSection::Privacy => view! { <privacy::PrivacySettings/> }.into_any(),
                     SettingsSection::Appearance => view! { <appearance::AppearanceSettings/> }.into_any(),
                     SettingsSection::Accessibility => view! { <other::AccessibilitySettings/> }.into_any(),
-                    SettingsSection::Voice => view! { <other::VoiceSettings/> }.into_any(),
+                    SettingsSection::Voice => view! { <voice::VoiceSettings/> }.into_any(),
                     SettingsSection::Notifications => view! { <other::NotificationSettings/> }.into_any(),
                     SettingsSection::Keybinds => view! { <other::KeybindSettings/> }.into_any(),
                     SettingsSection::Language => view! { <other::LanguageSettings/> }.into_any(),

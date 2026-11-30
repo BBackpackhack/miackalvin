@@ -102,6 +102,8 @@ fn ChatHeader(channel: ChannelId) -> impl IntoView {
                 </div>
                 <div class="topic" title=topic_title>{topic.unwrap_or_default()}</div>
                 <div class="spacer"></div>
+                // voice: start a voice / video call from DMs
+                {(!in_guild).then(|| view! { <crate::screens::voice::DmCallButtons channel=channel/> })}
                 <IconButton icon=IconName::Pin label=t!("chat.pins") active=ctx.ui.pins_open tooltip_pos="bottom" on_click=move |_| ctx.ui.pins_open.update(|v| *v = !*v)/>
                 {in_guild.then(|| view! {
                     <IconButton icon=IconName::Users label=t!("chat.members") active=ctx.ui.members_open tooltip_pos="bottom" on_click=move |_| ctx.ui.members_open.update(|v| *v = !*v)/>

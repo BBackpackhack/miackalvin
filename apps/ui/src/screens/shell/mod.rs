@@ -46,6 +46,9 @@ pub fn Shell() -> impl IntoView {
                 </aside>
                 <main class="main" id="chat-main" tabindex="-1">
                     {move || match (ctx.ui.guild.get(), ctx.ui.channel.get()) {
+                        // voice: voice/stage channels open the call view; DM calls dock above the chat
+                        (_, Some(c)) if crate::screens::voice::is_call_channel(&ctx, c) => view! { <crate::screens::voice::CallView channel=c/> }.into_any(),
+                        (_, Some(c)) if crate::screens::voice::is_private_channel(&ctx, c) => view! { <crate::screens::voice::DmCallView channel=c/> }.into_any(),
                         (_, Some(c)) => view! { <ChatView channel=c/> }.into_any(),
                         (None, None) => view! { <FriendsHome/> }.into_any(),
                         (Some(_), None) => view! {

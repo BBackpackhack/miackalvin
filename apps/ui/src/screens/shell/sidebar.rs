@@ -178,12 +178,8 @@ fn ChannelRow(channel: Channel) -> impl IntoView {
     let name = channel.name.clone();
     let click = move |_| {
         if is_voice {
-            let in_it = ctx.peek(|s| s.my_voice_state().and_then(|v| v.channel_id)) == Some(id);
-            if !in_it {
-                ctx.voice.join(&ctx, guild, id);
-            } else {
-                ctx.open_channel(id);
-            }
+            // voice: join (if needed) and show the call view
+            crate::screens::voice::join_and_open(&ctx, id);
         } else {
             ctx.open_channel(id);
         }
@@ -209,7 +205,6 @@ fn ChannelRow(channel: Channel) -> impl IntoView {
             }
             aria-current=move || selected().then_some("page")
             on:click=click
-            on:dblclick=move |_| if is_voice { ctx.open_channel(id) }
         >
             <Icon name=icon class="icon-sm"/>
             <span class="name">{name}</span>
@@ -219,52 +214,13 @@ fn ChannelRow(channel: Channel) -> impl IntoView {
                         <Icon name=IconName::UserPlus class="icon-sm"/>
                     </span>
                 })}
+                // voice: open the channel's chat without joining
+                {is_voice.then(|| view! { <crate::screens::voice::VoiceRowActions channel=id/> })}
             </span>
+            {is_voice.then(|| view! { <crate::screens::voice::VoiceRowBadge channel=id/> })}
             <Badge count=Signal::derive(move || badge().mentions)/>
         </button>
-        {is_voice.then(|| view! { <VoiceParticipants channel=id/> })}
-    }
-}
-
-#[component]
-fn VoiceParticipants(channel: ChannelId) -> impl IntoView {
-    let ctx = use_app();
-    let list = move || {
-        ctx.store(Slices::VOICE | Slices::MEMBERS | Slices::USERS, |s| {
-            let g = s.channel(channel).and_then(|c| c.guild_id);
-            s.voice_participants(channel)
-                .into_iter()
-                .map(|v| {
-                    let u = s.user(v.user_id);
-                    (
-                        v.user_id,
-                        s.display_name(g, v.user_id),
-                        u.and_then(|u| u.avatar.as_ref().map(|a| a.key.clone())),
-                        v.self_mute || v.mute,
-                        v.self_deaf || v.deaf,
-                        v.streaming,
-                    )
-                })
-                .collect::<Vec<_>>()
-        })
-    };
-    view! {
-        <Show when=move || !list().is_empty()>
-            <div class="voice-participants" role="list">
-                {move || list().into_iter().map(|(uid, name, avatar, muted, deaf, live)| {
-                    let speaking = Signal::derive(move || ctx.voice.speaking.with(|s| s.contains(&uid)));
-                    view! {
-                        <div class="voice-participant" role="listitem">
-                            <Avatar name=name.clone() src=avatar.and_then(|k| media(&k)) size=22 hue=hue_of(&uid.0) speaking=speaking/>
-                            <span class="grow ellipsis">{name}</span>
-                            {live.then(|| view! { <span class="pill-tag" style="background:var(--danger);color:#fff">"LIVE"</span> })}
-                            {muted.then(|| view! { <Icon name=IconName::MicOff class="icon-xs"/> })}
-                            {deaf.then(|| view! { <Icon name=IconName::HeadphonesOff class="icon-xs"/> })}
-                        </div>
-                    }
-                }).collect_view()}
-            </div>
-        </Show>
+        {is_voice.then(|| view! { <crate::screens::voice::SidebarParticipants channel=id/> })}
     }
 }
 

@@ -7,5 +7,7 @@ pub mod chat;
 pub mod modals;
 pub mod settings;
 pub mod shell;
+// voice: call view, voice panel, soundboard, stage, participant menus
+pub mod voice;
 
 pub use shell::channel_icon as sidebar_icon;

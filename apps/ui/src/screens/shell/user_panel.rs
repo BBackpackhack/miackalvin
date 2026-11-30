@@ -23,19 +23,6 @@ pub fn UserPanel() -> impl IntoView {
         id.map(|u| ctx.store(Slices::PRESENCES, |s| s.status(u)))
             .unwrap_or(Status::Online)
     };
-    let voice = move || {
-        ctx.store(Slices::VOICE | Slices::CHANNELS | Slices::GUILDS, |s| {
-            s.my_voice_state().and_then(|v| v.channel_id).map(|c| {
-                let ch = s.channel(c);
-                let guild = ch
-                    .and_then(|c| c.guild_id)
-                    .and_then(|g| s.guild(g))
-                    .map(|g| g.guild.name.clone())
-                    .unwrap_or_default();
-                (c, ch.map(|c| c.name.clone()).unwrap_or_default(), guild)
-            })
-        })
-    };
     let status_menu = move |ev: web_sys::MouseEvent| {
         let set = move |st: Status| {
             move || {
@@ -76,19 +63,8 @@ pub fn UserPanel() -> impl IntoView {
     let deafened = ctx.voice.deafened;
     view! {
         <section class="user-panel" aria-label="User controls">
-            {move || voice().map(|(_, name, guild)| view! {
-                <div class="voice-status" role="status">
-                    <Icon name=IconName::Volume class="icon-sm" />
-                    <div class="grow" style="min-width:0">
-                        <div class="label">{t!("voice.connected")}</div>
-                        <div class="where ellipsis">{format!("{name} / {guild}")}</div>
-                    </div>
-                    <IconButton icon=IconName::PhoneOff label=t!("voice.disconnect") danger=true on_click=move |_| ctx.voice.leave(&ctx)/>
-                </div>
-                {(!ctx.voice.has_media.get()).then(|| view! {
-                    <p class="faint" style="font-size:.72rem;padding:0 6px 8px">{t!("voice.engine_missing")}</p>
-                })}
-            })}
+            // voice: connection state, ping, camera / screen / soundboard, disconnect
+            <crate::screens::voice::VoicePanel/>
             <div class="user-panel-main">
                 {move || me().map(|u| {
                     let avatar = u.avatar.as_ref().and_then(|a| media(&a.key));

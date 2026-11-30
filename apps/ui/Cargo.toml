@@ -83,6 +83,23 @@ web-sys = { version = "0.3", features = [
     "Request",
     "RequestInit",
     "Response",
+    # ── voice (call view, voice settings) ──
+    "AnalyserNode",
+    "AudioContext",
+    "AudioDestinationNode",
+    "AudioNode",
+    "AudioParam",
+    "BaseAudioContext",
+    "GainNode",
+    "HtmlAudioElement",
+    "HtmlMediaElement",
+    "HtmlVideoElement",
+    "MediaDevices",
+    "MediaStream",
+    "MediaStreamAudioSourceNode",
+    "MediaStreamConstraints",
+    "MediaStreamTrack",
+    "MediaTrackConstraints",
 ] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
