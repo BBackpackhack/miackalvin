@@ -18,6 +18,10 @@ if cargo metadata --no-deps --format-version 1 | grep -q '"miackalvin-voice-web"
 fi
 step "web bundle (trunk)" bash -c "cd apps/ui && trunk build --release"
 step "desktop shell"      bash -c "cd apps/desktop && CARGO_TARGET_DIR=../../target/desktop cargo test"
+# Real Tauri runtime, headless + isolated (Xvfb, private D-Bus, throwaway HOME/keyring).
+if command -v xvfb-run >/dev/null && command -v dbus-run-session >/dev/null; then
+  step "desktop self-test"  apps/desktop/scripts/self-test.sh
+fi
 if [ -f tests/e2e/package.json ] && command -v npx >/dev/null; then
   step "browser e2e"      bash -c "cd tests/e2e && npx playwright test"
 fi

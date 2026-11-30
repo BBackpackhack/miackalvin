@@ -2506,6 +2506,7 @@ name = "miackalvin-desktop"
 version = "0.1.0"
 dependencies = [
  "keyring",
+ "linux-keyutils",
  "log",
  "serde",
  "serde_json",
@@ -2520,6 +2521,7 @@ dependencies = [
  "tauri-plugin-updater",
  "url",
  "webkit2gtk",
+ "x11rb",
 ]
 
 [[package]]

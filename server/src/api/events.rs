@@ -246,11 +246,54 @@ fn audience(ev: &ScheduledEvent) -> Target {
     }
 }
 
-/// Broadcast with `me_interested = false` (per-viewer state is sent separately).
-async fn broadcast_update(state: &AppState, mut ev: ScheduledEvent) {
-    ev.me_interested = false;
-    let target = audience(&ev);
-    state.dispatch(target, Event::EventUpdate(ev)).await;
+/// Send EVENT_CREATE / EVENT_UPDATE to everyone who can see the event, each
+/// recipient with their own `me_interested` (clients replace their copy of the
+/// event wholesale, so a shared payload would wipe their RSVP state). One
+/// interest lookup covers the whole audience; recipients are split into the
+/// interested and the not-interested and get one dispatch each.
+async fn broadcast(state: &AppState, ev: ScheduledEvent, created: bool) {
+    let users = match state.audience_users(&audience(&ev)).await {
+        Ok(u) => u,
+        Err(e) => {
+            tracing::warn!(?e, event = %ev.id, "failed to resolve event audience");
+            return;
+        }
+    };
+    if users.is_empty() {
+        return;
+    }
+    let ids: Vec<uuid::Uuid> = users.iter().map(|u| u.0).collect();
+    let interested: HashSet<uuid::Uuid> = match sqlx::query_scalar(
+        "SELECT user_id FROM event_interests WHERE event_id = $1 AND user_id = ANY($2)",
+    )
+    .bind(ev.id.0)
+    .bind(&ids)
+    .fetch_all(&state.db)
+    .await
+    {
+        Ok(v) => v.into_iter().collect(),
+        Err(e) => {
+            tracing::warn!(?e, event = %ev.id, "failed to load event interests");
+            return;
+        }
+    };
+    let (yes, no): (Vec<UserId>, Vec<UserId>) =
+        users.into_iter().partition(|u| interested.contains(&u.0));
+    for (group, me_interested) in [(yes, true), (no, false)] {
+        if group.is_empty() {
+            continue;
+        }
+        let ev = ScheduledEvent {
+            me_interested,
+            ..ev.clone()
+        };
+        let event = if created {
+            Event::EventCreate(ev)
+        } else {
+            Event::EventUpdate(ev)
+        };
+        state.dispatch(Target::Users(group), event).await;
+    }
 }
 
 async fn list_events(
@@ -403,9 +446,7 @@ async fn create_event(
     .await?;
     tx.commit().await?;
     let ev = load_event(&state, g, id, auth.user_id).await?;
-    state
-        .dispatch(audience(&ev), Event::EventCreate(ev.clone()))
-        .await;
+    broadcast(&state, ev.clone(), true).await;
     Ok(axum::Json(ev))
 }
 
@@ -516,7 +557,7 @@ async fn update_event(
     .await?;
     tx.commit().await?;
     let ev = load_event(&state, g, id, auth.user_id).await?;
-    broadcast_update(&state, ev.clone()).await;
+    broadcast(&state, ev.clone(), false).await;
     Ok(axum::Json(ev))
 }
 
@@ -586,12 +627,10 @@ async fn set_interest(
     .rows_affected()
         > 0;
     if changed {
+        // New interested count for everyone; the actor's own sessions see
+        // their new RSVP state.
         let ev = load_event(state, g, id, auth.user_id).await?;
-        broadcast_update(state, ev.clone()).await;
-        // The actor's sessions get their own view last so `me_interested` sticks.
-        state
-            .dispatch(Target::User(auth.user_id), Event::EventUpdate(ev))
-            .await;
+        broadcast(state, ev, false).await;
     }
     Ok(no_content())
 }
@@ -633,7 +672,7 @@ pub async fn run_transitions(state: &AppState) -> anyhow::Result<usize> {
     let n = started.len() + ended.len();
     for (id, g) in started.into_iter().chain(ended) {
         if let Ok(ev) = load_event(state, GuildId(g), EventId(id), UserId::NIL).await {
-            broadcast_update(state, ev).await;
+            broadcast(state, ev, false).await;
         }
     }
     Ok(n)

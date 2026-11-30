@@ -89,6 +89,10 @@ pub const AUTH_WEBAUTHN_REGISTER_FINISH: &str = "/auth/webauthn/register/finish"
 pub const AUTH_WEBAUTHN_LOGIN_START: &str = "/auth/webauthn/login/start";
 /// POST `WebauthnFinishRequest` → `AuthResponse` (public)
 pub const AUTH_WEBAUTHN_LOGIN_FINISH: &str = "/auth/webauthn/login/finish";
+/// GET → `Vec<PasskeyInfo>` (the caller's passkeys, oldest first)
+pub const AUTH_WEBAUTHN_CREDENTIALS: &str = "/auth/webauthn/credentials";
+/// PATCH `UpdatePasskeyRequest` → `PasskeyInfo`; DELETE `PasswordConfirm` → 204
+pub const AUTH_WEBAUTHN_CREDENTIAL: &str = "/auth/webauthn/credentials/{credential_id}";
 
 // ── users ──────────────────────────────────────────────────────────────────
 /// GET → `CurrentUser`; PATCH `UpdateProfileRequest` → `CurrentUser`
@@ -308,8 +312,12 @@ pub const E2EE_KEY_PACKAGES_CLAIM: &str = "/e2ee/key-packages/claim";
 /// GET `MlsQuery` → `Vec<MlsEnvelope>`; POST `PostMlsRequest` → `PostMlsResponse`.
 /// `group` = channel id.
 pub const E2EE_GROUP_MESSAGES: &str = "/e2ee/groups/{channel_id}/messages";
-/// GET → `Vec<MlsEnvelope>` welcomes pending for the current device
+/// GET `WelcomesQuery` → `Vec<MlsEnvelope>` welcomes pending for the current
+/// device, ordered by (channel, seq); page with `after_channel` + `after_seq`.
 pub const E2EE_WELCOMES: &str = "/e2ee/welcomes";
+/// DELETE → 204: the current device has processed this welcome (it is no
+/// longer listed for it, and is deleted once every recipient has acked).
+pub const E2EE_WELCOME: &str = "/e2ee/welcomes/{channel_id}/{seq}";
 /// GET → `KeyBackup`; PUT `PutKeyBackupRequest` → 204; DELETE → 204
 pub const E2EE_BACKUP: &str = "/e2ee/backup";
 

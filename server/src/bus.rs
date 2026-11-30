@@ -95,6 +95,17 @@ impl AppState {
         let _ = self.bus.tx.send(Arc::new(Dispatched { target, event }));
     }
 
+    /// The users a dispatch to `target` would reach right now (for guild
+    /// targets: online members passing the permission check). For events
+    /// whose payload differs per recipient: resolve once, then dispatch
+    /// tailored copies with [`Target::Users`]. Session targets yield nobody.
+    pub async fn audience_users(&self, target: &Target) -> crate::ApiResult<Vec<UserId>> {
+        Ok(match self.resolve(target).await? {
+            Audience::Users(users) => users,
+            Audience::Sessions(_) => vec![],
+        })
+    }
+
     async fn resolve(&self, target: &Target) -> crate::ApiResult<Audience> {
         Ok(match target {
             Target::User(u) => Audience::Users(vec![*u]),

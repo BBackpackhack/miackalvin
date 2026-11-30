@@ -173,6 +173,22 @@ pub struct WebauthnLoginStartRequest {
     pub ticket: Option<String>,
 }
 
+/// One of the caller's registered passkeys (`GET /auth/webauthn/credentials`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PasskeyInfo {
+    pub id: uuid::Uuid,
+    pub name: String,
+    pub created_at: Timestamp,
+    #[serde(default)]
+    pub last_used_at: Option<Timestamp>,
+}
+
+/// `PATCH /auth/webauthn/credentials/{id}`: rename a passkey (1-64 chars).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UpdatePasskeyRequest {
+    pub name: String,
+}
+
 // ─── users ────────────────────────────────────────────────────────────────
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1018,6 +1034,19 @@ pub struct PostMlsResponse {
 pub struct MlsQuery {
     #[serde(default)]
     pub after_seq: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// `GET /e2ee/welcomes` paging. Welcomes are ordered by `(channel, seq)`; to
+/// fetch the next page pass the channel (`group_id`) and `seq` of the last
+/// welcome received. `limit` defaults to 200 (max 500).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct WelcomesQuery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_channel: Option<ChannelId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_seq: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
 }

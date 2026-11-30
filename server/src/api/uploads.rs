@@ -6,6 +6,10 @@
 //! / thumbnailed, audio probed for duration, E2EE blobs untouched) → store
 //! under `{kind}/{random}.{ext}` → `uploads` row owned by the uploader.
 //! Unclaimed uploads are swept after 24 hours.
+//!
+//! GIF-library uploads (`kind=gif`) that are animated GIFs are additionally
+//! transcoded to animated lossy WebP (see [`transcode_gif_upload`]); message
+//! attachments keep the user's original file.
 
 use super::{Path, Query};
 use crate::auth::Auth;
@@ -34,6 +38,10 @@ const FORM_OVERHEAD: u64 = 64 * 1024;
 pub const VOICE_MESSAGE_MAX_SECS: f32 = 20.0 * 60.0;
 /// Unclaimed uploads older than this are deleted.
 const UNCLAIMED_TTL_SECS: i64 = 24 * 3600;
+/// GIF → WebP transcodes running at once (each keeps a core busy).
+static TRANSCODE_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+/// Wall-clock bound for one transcode, and for waiting for a free slot.
+const TRANSCODE_TIMEOUT: Duration = Duration::from_secs(20);
 
 pub fn router() -> Router<AppState> {
     Router::new().route(
@@ -140,13 +148,15 @@ struct UploadQuery {
 
 /// The processed result ready to store.
 struct Prepared {
-    data: Vec<u8>,
+    data: ::bytes::Bytes,
     mime: String,
     ext: String,
     width: Option<u32>,
     height: Option<u32>,
     duration_secs: Option<f32>,
     animated: bool,
+    /// Validated animation frames (1 for anything static).
+    frames: usize,
     thumbnail: Option<Vec<u8>>,
 }
 
@@ -166,13 +176,14 @@ fn prepare(kind: UploadKind, data: Vec<u8>) -> ApiResult<Prepared> {
     if kind == UploadKind::EncryptedAttachment {
         // Ciphertext: opaque, never inspected.
         return Ok(Prepared {
-            data,
+            data: data.into(),
             mime: "application/octet-stream".into(),
             ext: "bin".into(),
             width: None,
             height: None,
             duration_secs: None,
             animated: false,
+            frames: 1,
             thumbnail: None,
         });
     }
@@ -181,13 +192,14 @@ fn prepare(kind: UploadKind, data: Vec<u8>) -> ApiResult<Prepared> {
         if sniffed.category == Category::Image {
             let img = process::process_image(&data, spec).map_err(process_err)?;
             return Ok(Prepared {
-                data: img.data,
+                data: img.data.into(),
                 mime: img.mime.into(),
                 ext: img.ext.into(),
                 width: Some(img.width),
                 height: Some(img.height),
                 duration_secs: None,
                 animated: img.animated,
+                frames: img.frames,
                 thumbnail: img.thumbnail,
             });
         }
@@ -224,26 +236,28 @@ fn prepare(kind: UploadKind, data: Vec<u8>) -> ApiResult<Prepared> {
                 sniffed.mime
             };
             Ok(Prepared {
-                data,
+                data: data.into(),
                 mime,
                 ext: sniffed.ext,
                 width: None,
                 height: None,
                 duration_secs: Some(info.duration_secs),
                 animated: false,
+                frames: 1,
                 thumbnail: None,
             })
         }
         _ => {
             // Generic attachment (images were handled above).
             let mut p = Prepared {
-                data,
+                data: data.into(),
                 mime: sniffed.mime.clone(),
                 ext: sniffed.ext.clone(),
                 width: None,
                 height: None,
                 duration_secs: None,
                 animated: false,
+                frames: 1,
                 thumbnail: None,
             };
             match sniffed.category {
@@ -266,6 +280,63 @@ fn prepare(kind: UploadKind, data: Vec<u8>) -> ApiResult<Prepared> {
             Ok(p)
         }
     }
+}
+
+/// GIF library uploads: replace an animated GIF by an animated lossy WebP
+/// (same frame timing and loop count, downscaled to `max_dim`) when that is
+/// smaller. The work is bounded by the pixel × frame budget of
+/// [`process::TranscodeLimits`] (checked up front from the validated frame
+/// count, and again while encoding), a process-wide slot limit and a
+/// deadline; whenever any of those trips, the already-validated original GIF
+/// is kept. The static first-frame thumbnail is unaffected.
+async fn transcode_gif_upload(mut p: Prepared, max_dim: u32) -> Prepared {
+    if !p.animated || p.mime != "image/gif" {
+        return p;
+    }
+    let mut limits = process::TranscodeLimits::new(max_dim);
+    let canvas = p.width.unwrap_or(0) as u64 * p.height.unwrap_or(0) as u64;
+    if canvas.saturating_mul(p.frames as u64) > limits.max_pixels {
+        tracing::debug!(
+            frames = p.frames,
+            canvas,
+            "GIF over the transcoding budget; kept as-is"
+        );
+        return p;
+    }
+    let Ok(Ok(_slot)) = tokio::time::timeout(TRANSCODE_TIMEOUT, TRANSCODE_SLOTS.acquire()).await
+    else {
+        tracing::warn!("GIF transcoder busy; kept as-is");
+        return p;
+    };
+    limits.deadline = Some(std::time::Instant::now() + TRANSCODE_TIMEOUT);
+    let src = p.data.clone();
+    // The deadline is checked between frames; the outer timeout only guards
+    // against a single pathological frame.
+    let job = tokio::task::spawn_blocking(move || process::transcode_gif(&src, limits));
+    let webp = match tokio::time::timeout(TRANSCODE_TIMEOUT + Duration::from_secs(5), job).await {
+        Ok(Ok(Ok(t))) => t,
+        Ok(Ok(Err(e))) => {
+            tracing::info!(error = %e, "GIF not transcoded; kept as-is");
+            return p;
+        }
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "GIF transcoder panicked; kept as-is");
+            return p;
+        }
+        Err(_) => {
+            tracing::warn!("GIF transcoding timed out; kept as-is");
+            return p;
+        }
+    };
+    if webp.data.len() >= p.data.len() {
+        return p;
+    }
+    p.data = webp.data.into();
+    p.mime = "image/webp".into();
+    p.ext = "webp".into();
+    p.width = Some(webp.width);
+    p.height = Some(webp.height);
+    p
 }
 
 fn sanitize_filename(name: &str) -> String {
@@ -358,6 +429,10 @@ async fn upload(
     let prepared = tokio::task::spawn_blocking(move || prepare(kind, data))
         .await
         .map_err(|e| ApiError::from(anyhow::anyhow!("upload processing panicked: {e}")))??;
+    let prepared = match image_spec(kind) {
+        Some(spec) if kind == UploadKind::Gif => transcode_gif_upload(prepared, spec.max_dim).await,
+        _ => prepared,
+    };
 
     let kind_str = crate::db::enum_str(&kind);
     let stem = hex::encode(crate::util::random_bytes(16));
@@ -370,7 +445,7 @@ async fn upload(
     let sha = crate::util::sha256(&prepared.data);
     state
         .storage
-        .put(&key, prepared.data.into(), &prepared.mime)
+        .put(&key, prepared.data, &prepared.mime)
         .await?;
     if let (Some(tk), Some(t)) = (&thumb_key, prepared.thumbnail) {
         state.storage.put(tk, t.into(), "image/webp").await?;
@@ -635,5 +710,55 @@ mod tests {
         assert_eq!(kind_cap(UploadKind::Emoji), Some(EMOJI_MAX_BYTES as u64));
         assert_eq!(kind_cap(UploadKind::Attachment), None);
         assert!(image_spec(UploadKind::Sound).is_none());
+    }
+
+    fn gif(w: u32, h: u32, frames: u32, gradient: bool) -> Vec<u8> {
+        use image::codecs::gif::{GifEncoder, Repeat};
+        let mut out = Vec::new();
+        {
+            let mut enc = GifEncoder::new_with_speed(&mut out, 10);
+            enc.set_repeat(Repeat::Infinite).unwrap();
+            for i in 0..frames {
+                let buf = image::RgbaImage::from_fn(w, h, |x, y| {
+                    if gradient {
+                        image::Rgba([
+                            (x * 255 / w) as u8,
+                            (y * 255 / h) as u8,
+                            (i * 40) as u8,
+                            255,
+                        ])
+                    } else {
+                        image::Rgba([(i * 90) as u8, 0, 0, 255])
+                    }
+                });
+                enc.encode_frame(image::Frame::new(buf)).unwrap();
+            }
+        }
+        out
+    }
+
+    #[tokio::test]
+    async fn gif_uploads_become_webp_only_when_smaller() {
+        // photo-like content: the WebP wins
+        let p = prepare(UploadKind::Gif, gif(96, 64, 3, true)).unwrap();
+        let original = p.data.len();
+        let p = transcode_gif_upload(p, 1024).await;
+        assert_eq!((p.mime.as_str(), p.ext.as_str()), ("image/webp", "webp"));
+        assert!(p.data.len() < original);
+        assert!(p.animated && p.thumbnail.is_some());
+        // a few flat pixels: GIF is already tiny, keep it
+        let src = gif(4, 4, 2, false);
+        let p = transcode_gif_upload(prepare(UploadKind::Gif, src.clone()).unwrap(), 1024).await;
+        assert_eq!(p.mime, "image/gif");
+        assert_eq!(p.data.as_ref(), src.as_slice());
+        // over the budget according to the validated frame count: untouched
+        let mut p = prepare(UploadKind::Gif, gif(96, 64, 3, true)).unwrap();
+        p.frames = (process::TRANSCODE_MAX_PIXELS / (96 * 64)) as usize + 1;
+        let p = transcode_gif_upload(p, 1024).await;
+        assert_eq!(p.mime, "image/gif");
+        // static images and other kinds are never touched
+        let p = prepare(UploadKind::Gif, gif(8, 8, 1, true)).unwrap();
+        assert!(!p.animated);
+        assert_eq!(transcode_gif_upload(p, 1024).await.mime, "image/png");
     }
 }

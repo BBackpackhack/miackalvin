@@ -4,12 +4,18 @@
 //!   finish stores the passkey.
 //! * Login (public): either as the second factor after `/auth/login`
 //!   returned an MFA `ticket`, or passwordless via a discoverable credential.
+//! * Management (authenticated): list, rename and delete (password
+//!   confirmation required) the caller's passkeys.
 //!
 //! Ceremony state is serialised into `auth_tickets` (5 minute expiry, single
 //! use). The relying party id comes from the instance info (config or the
-//! host of `server.public_url`); the origin is `server.public_url`.
+//! host of `server.public_url`). Accepted origins are `server.public_url`
+//! plus those configured CORS origins a browser could use with that RP id
+//! (see [`extra_origins`]). Signature counters are enforced: an assertion whose
+//! non-zero counter does not exceed the stored one (a cloned authenticator or
+//! a replay) is rejected.
 
-use super::{ClientIp, Json};
+use super::{ClientIp, Json, Path, no_content};
 use crate::api::auth::{auth_success, consume_ticket, create_ticket};
 use crate::auth::{Auth, session};
 use crate::bus::Target;
@@ -20,7 +26,7 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
-use axum::routing::post;
+use axum::routing::{get, patch, post};
 use base64::Engine as _;
 use miackalvin_proto::gateway::Event;
 use miackalvin_proto::rest::*;
@@ -39,14 +45,45 @@ pub fn router() -> Router<AppState> {
         .route(r::AUTH_WEBAUTHN_REGISTER_FINISH, post(register_finish))
         .route(r::AUTH_WEBAUTHN_LOGIN_START, post(login_start))
         .route(r::AUTH_WEBAUTHN_LOGIN_FINISH, post(login_finish))
+        .route(r::AUTH_WEBAUTHN_CREDENTIALS, get(list_credentials))
+        .route(
+            r::AUTH_WEBAUTHN_CREDENTIAL,
+            patch(rename_credential).delete(delete_credential),
+        )
+}
+
+/// Configured CORS origins that may also run WebAuthn ceremonies for
+/// `rp_id`: a secure context (https, or http on `localhost`) whose host is the
+/// RP id or a subdomain of it — e.g. the web UI served from another port or
+/// subdomain. Browsers refuse any other origin for this RP id anyway.
+pub fn extra_origins(cors_origins: &[String], rp_id: &str) -> Vec<Url> {
+    cors_origins
+        .iter()
+        .filter_map(|o| Url::parse(o).ok())
+        .filter(|u| {
+            let Some(host) = u.domain().map(str::to_ascii_lowercase) else {
+                return false;
+            };
+            let local = host == "localhost" || host.ends_with(".localhost");
+            let secure = u.scheme() == "https" || (u.scheme() == "http" && local);
+            secure && u.path() == "/" && (host == rp_id || host.ends_with(&format!(".{rp_id}")))
+        })
+        .collect()
 }
 
 async fn webauthn(state: &AppState) -> ApiResult<Webauthn> {
     let info = crate::gateway::ready::instance_info(state).await?;
     let origin = Url::parse(&state.config.server.public_url)
         .map_err(|_| ApiError::bad_request("passkeys are not configured on this instance"))?;
-    WebauthnBuilder::new(&info.webauthn_rp_id, &origin)
-        .and_then(|b| b.rp_name(&info.name).build())
+    let rp_id = info.webauthn_rp_id.to_ascii_lowercase();
+    let extra = extra_origins(&state.config.server.cors_origins, &rp_id);
+    WebauthnBuilder::new(&rp_id, &origin)
+        .and_then(|b| {
+            extra
+                .iter()
+                .fold(b.rp_name(&info.name), |b, o| b.append_allowed_origin(o))
+                .build()
+        })
         .map_err(|e| {
             tracing::warn!(error = %e, "webauthn misconfigured (rp id must be a domain of public_url)");
             ApiError::bad_request("passkeys are not configured on this instance")
@@ -219,15 +256,8 @@ async fn register_finish(
     .bind(serde_json::json!({ "cred_id": cred_id, "passkey": passkey }))
     .execute(&state.db)
     .await?;
-    if let Some(me) = crate::db::load_current_user(&state.db, auth.user_id).await? {
-        state
-            .dispatch(
-                Target::User(auth.user_id),
-                Event::CurrentUserUpdate(Box::new(me)),
-            )
-            .await;
-    }
-    Ok(crate::api::no_content())
+    notify_current_user(&state, auth.user_id).await?;
+    Ok(no_content())
 }
 
 // ─── login ────────────────────────────────────────────────────────────────
@@ -303,24 +333,44 @@ async fn login_start(
     }
 }
 
-/// Persist the updated signature counter / backup state after a login.
+/// After a verified assertion: re-check the signature counter against the
+/// *stored* one under a row lock, then persist the new counter / backup state
+/// and `last_used_at`. The ceremony state carries the counters from when the
+/// ceremony started, so without this a cloned authenticator could reuse a
+/// counter value consumed by a login that finished in between (or by a
+/// concurrent one). Fails if the passkey was deleted meanwhile.
 async fn record_use(
     state: &AppState,
-    row: uuid::Uuid,
-    mut passkey: Passkey,
+    user: UserId,
     result: &AuthenticationResult,
 ) -> ApiResult<()> {
-    if passkey.update_credential(result) == Some(true) {
-        sqlx::query("UPDATE webauthn_credentials SET credential = jsonb_set(credential, '{passkey}', $2) WHERE id = $1")
-            .bind(row)
-            .bind(serde_json::to_value(&passkey).map_err(|_| ApiError::internal())?)
-            .execute(&state.db)
-            .await?;
+    let mut tx = state.db.begin().await?;
+    let row: Option<(uuid::Uuid, serde_json::Value)> = sqlx::query_as(
+        "SELECT id, credential->'passkey' FROM webauthn_credentials
+         WHERE user_id = $1 AND credential->>'cred_id' = $2 FOR UPDATE",
+    )
+    .bind(user.0)
+    .bind(cred_id_b64(result.cred_id()))
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (row, stored) = row.ok_or_else(ceremony_failed)?;
+    let stored_counter = stored["cred"]["counter"].as_u64().unwrap_or(0);
+    let counter = u64::from(result.counter());
+    if (counter > 0 || stored_counter > 0) && counter <= stored_counter {
+        tracing::warn!(%user, counter, stored_counter, "passkey signature counter did not increase (cloned authenticator?)");
+        return Err(ceremony_failed());
     }
-    sqlx::query("UPDATE webauthn_credentials SET last_used_at = now() WHERE id = $1")
-        .bind(row)
-        .execute(&state.db)
-        .await?;
+    let mut passkey: Passkey = serde_json::from_value(stored).map_err(|_| ApiError::internal())?;
+    passkey.update_credential(result);
+    sqlx::query(
+        "UPDATE webauthn_credentials SET credential = jsonb_set(credential, '{passkey}', $2), last_used_at = now()
+         WHERE id = $1",
+    )
+    .bind(row)
+    .bind(serde_json::to_value(&passkey).map_err(|_| ApiError::internal())?)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -354,9 +404,11 @@ async fn login_finish(
             }
             let st: PasskeyAuthentication =
                 serde_json::from_value(auth_state).map_err(|_| ceremony_failed())?;
-            let result = wa
-                .finish_passkey_authentication(&cred, &st)
-                .map_err(|_| ceremony_failed())?;
+            let result = wa.finish_passkey_authentication(&cred, &st).map_err(|e| {
+                tracing::debug!(error = %e, "passkey second factor rejected");
+                ceremony_failed()
+            })?;
+            record_use(&state, user, &result).await?;
             let (_, tstate) = consume_ticket(&state, ticket, "mfa")
                 .await?
                 .filter(|(u, _)| *u == user)
@@ -368,13 +420,6 @@ async fn login_finish(
                     .unwrap_or_default()
                     .to_string();
             }
-            if let Some((row, pk)) = load_passkeys(&state, user)
-                .await?
-                .into_iter()
-                .find(|(_, p)| p.cred_id() == result.cred_id())
-            {
-                record_use(&state, row, pk, &result).await?;
-            }
             user
         }
         "discoverable" => {
@@ -384,15 +429,18 @@ async fn login_finish(
                 .identify_discoverable_authentication(&cred)
                 .map_err(|_| ceremony_failed())?;
             let user = UserId(uid);
-            let (row, pk) = load_passkeys(&state, user)
+            let (_, pk) = load_passkeys(&state, user)
                 .await?
                 .into_iter()
                 .find(|(_, p)| AsRef::<[u8]>::as_ref(p.cred_id()) == cred_id)
                 .ok_or_else(ceremony_failed)?;
             let result = wa
                 .finish_discoverable_authentication_v2(&cred, st, &pk)
-                .map_err(|_| ceremony_failed())?;
-            record_use(&state, row, pk, &result).await?;
+                .map_err(|e| {
+                    tracing::debug!(error = %e, "passkey login rejected");
+                    ceremony_failed()
+                })?;
+            record_use(&state, user, &result).await?;
             user
         }
         _ => return Err(ceremony_failed()),
@@ -425,4 +473,103 @@ async fn login_finish(
             session_id: sid,
         },
     ))
+}
+
+// ─── management ───────────────────────────────────────────────────────────
+
+/// Push the caller's refreshed `CurrentUser` (passkey count) to their sessions.
+async fn notify_current_user(state: &AppState, user: UserId) -> ApiResult<()> {
+    if let Some(me) = crate::db::load_current_user(&state.db, user).await? {
+        state
+            .dispatch(Target::User(user), Event::CurrentUserUpdate(Box::new(me)))
+            .await;
+    }
+    Ok(())
+}
+
+type PasskeyRow = (
+    uuid::Uuid,
+    String,
+    chrono::DateTime<chrono::Utc>,
+    Option<chrono::DateTime<chrono::Utc>>,
+);
+
+fn passkey_info((id, name, created_at, last_used_at): PasskeyRow) -> PasskeyInfo {
+    PasskeyInfo {
+        id,
+        name,
+        created_at,
+        last_used_at,
+    }
+}
+
+async fn list_credentials(
+    State(state): State<AppState>,
+    auth: Auth,
+) -> ApiResult<axum::Json<Vec<PasskeyInfo>>> {
+    auth.require_human()?;
+    let rows: Vec<PasskeyRow> = sqlx::query_as(
+        "SELECT id, name, created_at, last_used_at FROM webauthn_credentials
+         WHERE user_id = $1 ORDER BY created_at, id",
+    )
+    .bind(auth.user_id.0)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(axum::Json(rows.into_iter().map(passkey_info).collect()))
+}
+
+async fn rename_credential(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<uuid::Uuid>,
+    Json(req): Json<UpdatePasskeyRequest>,
+) -> ApiResult<axum::Json<PasskeyInfo>> {
+    auth.require_human()?;
+    state.ratelimit.enforce(
+        &format!("webauthn-edit:{}", auth.user_id),
+        quotas::GENERAL_WRITE,
+    )?;
+    let name = req.name.trim();
+    validate::display_text(name, 1, 64).map_err(|e| ApiError::field("name", e))?;
+    let row: PasskeyRow = sqlx::query_as(
+        "UPDATE webauthn_credentials SET name = $3 WHERE id = $1 AND user_id = $2
+         RETURNING id, name, created_at, last_used_at",
+    )
+    .bind(id)
+    .bind(auth.user_id.0)
+    .bind(name)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| ApiError::not_found("passkey"))?;
+    Ok(axum::Json(passkey_info(row)))
+}
+
+async fn delete_credential(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<uuid::Uuid>,
+    Json(req): Json<PasswordConfirm>,
+) -> ApiResult<StatusCode> {
+    auth.require_human()?;
+    state
+        .ratelimit
+        .enforce(&format!("pwconfirm:{}", auth.user_id), quotas::LOGIN)?;
+    let owned: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM webauthn_credentials WHERE id = $1 AND user_id = $2)",
+    )
+    .bind(id)
+    .bind(auth.user_id.0)
+    .fetch_one(&state.db)
+    .await?;
+    if !owned {
+        return Err(ApiError::not_found("passkey"));
+    }
+    crate::api::auth::verify_password(&state, auth.user_id, req.password).await?;
+    sqlx::query("DELETE FROM webauthn_credentials WHERE id = $1 AND user_id = $2")
+        .bind(id)
+        .bind(auth.user_id.0)
+        .execute(&state.db)
+        .await?;
+    notify_current_user(&state, auth.user_id).await?;
+    Ok(no_content())
 }

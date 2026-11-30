@@ -259,6 +259,11 @@ async fn delete_user(
     .bind(UserFlags::DISABLED.bits() as i32)
     .execute(&mut *tx)
     .await?;
+    let devices: Vec<uuid::Uuid> = sqlx::query_scalar("SELECT id FROM devices WHERE user_id = $1")
+        .bind(id.0)
+        .fetch_all(&mut *tx)
+        .await?;
+    crate::api::e2ee::drop_welcome_recipients(&mut tx, &devices).await?;
     for q in [
         "DELETE FROM user_credentials WHERE user_id = $1",
         "DELETE FROM webauthn_credentials WHERE user_id = $1",

@@ -658,3 +658,208 @@ async fn key_backup() {
         401
     );
 }
+
+async fn pending_welcomes(c: &Client, q: &WelcomesQuery) -> Vec<(ChannelId, u64)> {
+    c.get_q::<Vec<MlsEnvelope>, _>(routes::E2EE_WELCOMES, &[], q)
+        .await
+        .unwrap()
+        .iter()
+        .map(|e| {
+            let id = uuid::Uuid::from_slice(e.group_id.as_slice()).unwrap();
+            (ChannelId(id), e.seq)
+        })
+        .collect()
+}
+
+async fn welcome_rows(srv: &TestServer) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM mls_messages WHERE kind = 'welcome'")
+        .fetch_one(&srv.state.db)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn welcomes_are_paged_acked_and_pruned() {
+    let srv = TestServer::start().await;
+    let alice = srv.user("alice").await;
+    let bob = srv.user("bob").await;
+    let carol = srv.user("carol").await;
+    let g = guild(&alice, "Encrypted").await;
+    let gid = g.guild.id;
+    join(&alice, &g, &bob).await;
+    join(&alice, &g, &carol).await;
+    let mut chans = vec![];
+    for name in ["one", "two", "three"] {
+        chans.push(make_channel(&srv, gid, ChannelKind::Text, name, true).await);
+    }
+    chans.sort();
+    let (c1, c2, c3) = (chans[0], chans[1], chans[2]);
+    register(&alice, "a", 1).await;
+    let b1 = register(&bob, "b1", 2).await;
+    let bob2 = login(&srv, "bob").await;
+    let b2 = register(&bob2, "b2", 3).await;
+    register(&carol, "c", 4).await;
+
+    let welcome = |ch: ChannelId, to: Vec<DeviceId>| {
+        let alice = alice.clone();
+        async move {
+            alice
+                .post::<PostMlsResponse, _>(
+                    routes::E2EE_GROUP_MESSAGES,
+                    &[&ch],
+                    &post(MlsEnvelopeKind::Welcome, b"welcome", None, to),
+                )
+                .await
+                .unwrap()
+                .seq
+        }
+    };
+    // created out of (channel, seq) order on purpose
+    let w3 = welcome(c3, vec![b1.id]).await;
+    let w1 = welcome(c1, vec![b1.id, b2.id]).await;
+    let w2 = welcome(c2, vec![b1.id]).await;
+    let w1b = welcome(c1, vec![b1.id]).await; // re-added later
+    assert_eq!(welcome_rows(&srv).await, 4);
+
+    // listing: (channel, seq) order, keyset paging
+    let all = pending_welcomes(&bob, &WelcomesQuery::default()).await;
+    assert_eq!(all, vec![(c1, w1), (c1, w1b), (c2, w2), (c3, w3)]);
+    let page = |after: Option<(ChannelId, u64)>| WelcomesQuery {
+        after_channel: after.map(|a| a.0),
+        after_seq: after.map(|a| a.1),
+        limit: Some(2),
+    };
+    let p1 = pending_welcomes(&bob, &page(None)).await;
+    assert_eq!(p1, all[..2]);
+    let p2 = pending_welcomes(&bob, &page(p1.last().copied())).await;
+    assert_eq!(p2, all[2..]);
+    assert!(
+        pending_welcomes(&bob, &page(p2.last().copied()))
+            .await
+            .is_empty()
+    );
+    // `after_channel` alone skips that channel
+    let rest = pending_welcomes(
+        &bob,
+        &WelcomesQuery {
+            after_channel: Some(c1),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(rest, all[2..]);
+    assert_eq!(
+        status(
+            bob.get_q::<Vec<MlsEnvelope>, _>(
+                routes::E2EE_WELCOMES,
+                &[],
+                &WelcomesQuery {
+                    after_seq: Some(1),
+                    ..Default::default()
+                }
+            )
+            .await
+        ),
+        400
+    );
+    assert_eq!(
+        pending_welcomes(&bob2, &WelcomesQuery::default()).await,
+        vec![(c1, w1)]
+    );
+
+    // acks: only a recipient device, only once
+    let ack = |c: &Client, ch: ChannelId, seq: u64| {
+        let c = c.clone();
+        async move { c.delete(routes::E2EE_WELCOME, &[&ch, &seq]).await }
+    };
+    assert_eq!(status(ack(&carol, c2, w2).await), 404);
+    assert_eq!(
+        status(ack(&alice, c2, w2).await),
+        404,
+        "the sender isn't a recipient"
+    );
+    assert_eq!(status(ack(&bob, c3, w1b).await), 404, "no such welcome");
+    let no_device = srv.user("dave").await;
+    assert_eq!(status(ack(&no_device, c2, w2).await), 400);
+    assert_eq!(status(ack(&srv.client(), c2, w2).await), 401);
+    ack(&bob, c2, w2).await.unwrap();
+    assert_eq!(status(ack(&bob, c2, w2).await), 404);
+    assert_eq!(welcome_rows(&srv).await, 3, "last recipient acked: deleted");
+    // the shared welcome stays until every recipient has acked it
+    ack(&bob, c1, w1).await.unwrap();
+    assert_eq!(
+        pending_welcomes(&bob, &WelcomesQuery::default()).await,
+        vec![(c1, w1b), (c3, w3)]
+    );
+    assert_eq!(
+        pending_welcomes(&bob2, &WelcomesQuery::default()).await,
+        vec![(c1, w1)]
+    );
+    // an acked welcome also leaves the device's group history
+    let history: Vec<MlsEnvelope> = bob.get(routes::E2EE_GROUP_MESSAGES, &[&c1]).await.unwrap();
+    assert_eq!(history.iter().map(|e| e.seq).collect::<Vec<_>>(), vec![w1b]);
+    ack(&bob2, c1, w1).await.unwrap();
+    assert_eq!(welcome_rows(&srv).await, 2);
+
+    // revoking a device drops it from pending welcomes
+    let shared = welcome(c2, vec![b1.id, b2.id]).await;
+    let only_b2 = welcome(c3, vec![b2.id]).await;
+    assert_eq!(welcome_rows(&srv).await, 4);
+    bob.delete(routes::E2EE_DEVICE, &[&b2.id]).await.unwrap();
+    assert_eq!(
+        welcome_rows(&srv).await,
+        3,
+        "welcome for the revoked device only"
+    );
+    let recipients: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT recipients FROM mls_messages WHERE channel_id = $1 AND seq = $2",
+    )
+    .bind(c2.0)
+    .bind(shared as i64)
+    .fetch_one(&srv.state.db)
+    .await
+    .unwrap();
+    assert_eq!(recipients, vec![b1.id.0]);
+    let gone: bool = sqlx::query_scalar(
+        "SELECT NOT EXISTS(SELECT 1 FROM mls_messages WHERE channel_id = $1 AND seq = $2)",
+    )
+    .bind(c3.0)
+    .bind(only_b2 as i64)
+    .fetch_one(&srv.state.db)
+    .await
+    .unwrap();
+    assert!(gone);
+
+    // background pruning: stale welcomes and welcomes nobody can fetch
+    use miackalvin_server::api::e2ee::{WELCOME_TTL_SECS, prune_welcomes};
+    assert_eq!(
+        prune_welcomes(&srv.state, WELCOME_TTL_SECS).await.unwrap(),
+        0
+    );
+    sqlx::query(
+        "UPDATE mls_messages SET created_at = now() - interval '31 days' WHERE channel_id = $1 AND seq = $2",
+    )
+    .bind(c1.0)
+    .bind(w1b as i64)
+    .execute(&srv.state.db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO mls_messages (channel_id, seq, sender_device, kind, payload, recipients)
+         VALUES ($1, 1000, $2, 'welcome', '\\x00', $3)",
+    )
+    .bind(c3.0)
+    .bind(uuid::Uuid::now_v7())
+    .bind(vec![uuid::Uuid::now_v7()])
+    .execute(&srv.state.db)
+    .await
+    .unwrap();
+    assert_eq!(
+        prune_welcomes(&srv.state, WELCOME_TTL_SECS).await.unwrap(),
+        2
+    );
+    assert_eq!(
+        pending_welcomes(&bob, &WelcomesQuery::default()).await,
+        vec![(c2, shared), (c3, w3)]
+    );
+}

@@ -215,6 +215,7 @@ pub fn spawn_workers(state: &AppState) {
     crate::api::polls::spawn(state.clone());
     crate::api::events::spawn(state.clone());
     crate::api::uploads::spawn(state.clone());
+    crate::api::e2ee::spawn(state.clone());
 }
 
 pub async fn serve(config: Config) -> anyhow::Result<()> {
