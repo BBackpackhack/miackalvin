@@ -1,0 +1,64 @@
+[package]
+name = "miackalvin-server"
+description = "Miackalvin instance server: REST API, realtime gateway, media and voice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "miackalvin-server"
+path = "src/main.rs"
+
+[[bin]]
+name = "miackalvin-admin"
+path = "src/bin/admin.rs"
+
+[dependencies]
+miackalvin-proto = { workspace = true, features = ["msgpack"] }
+serde.workspace = true
+serde_json.workspace = true
+rmp-serde.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+thiserror.workspace = true
+base64.workspace = true
+url.workspace = true
+regex.workspace = true
+tokio.workspace = true
+axum.workspace = true
+axum-extra.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+sqlx.workspace = true
+argon2.workspace = true
+rand.workspace = true
+sha2.workspace = true
+sha1 = "0.10"
+hmac.workspace = true
+totp-rs.workspace = true
+figment.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true
+futures.workspace = true
+async-trait.workspace = true
+clap.workspace = true
+dashmap.workspace = true
+reqwest.workspace = true
+aes-gcm.workspace = true
+hex.workspace = true
+subtle.workspace = true
+base32.workspace = true
+mime.workspace = true
+bytes.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+reqwest = { workspace = true, features = ["multipart"] }
+tokio-tungstenite = "0.26"

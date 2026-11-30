@@ -1,0 +1,13 @@
+/target
+**/target
+/dist
+apps/ui/dist
+apps/desktop/gen
+*.db
+*.db-shm
+*.db-wal
+.env
+/data
+node_modules
+/test-results
+/playwright-report
