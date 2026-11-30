@@ -7,6 +7,8 @@
 //!   after applying the EXIF orientation), resizes them to a per-use maximum,
 //!   validates animated GIF/APNG/WebP frame-by-frame (kept byte-for-byte) and
 //!   produces a small static WebP thumbnail.
+//! * [`transcode_gif`] re-encodes an animated GIF as an animated lossy WebP
+//!   (libwebp, in-process) within a pixel / frame / time budget.
 //! * [`probe_audio`] demuxes (and, where a decoder exists, decodes the start
 //!   of) audio with symphonia to validate it and measure its duration.
 //!
@@ -30,6 +32,10 @@ const MAX_DECODE_ALLOC: u64 = 512 * 1024 * 1024;
 const MAX_PIXELS: u64 = 40_000_000;
 /// Animated images: frames decoded for validation (the rest is length-checked by the decoder).
 const MAX_VALIDATED_FRAMES: usize = 1000;
+/// Animated images: total canvas pixels (frames × width × height) composited
+/// for validation. A tiny GIF can declare a huge canvas and many frames, so
+/// this — not the file size — is what bounds the decode work.
+const MAX_VALIDATED_PIXELS: u64 = 1_000_000_000;
 /// Static thumbnail bound (both sides).
 pub const THUMBNAIL_MAX: u32 = 400;
 
@@ -180,6 +186,8 @@ pub struct ProcessedImage {
     pub width: u32,
     pub height: u32,
     pub animated: bool,
+    /// Frames validated (1 for static images; capped like the validation).
+    pub frames: usize,
     /// Static WebP preview.
     pub thumbnail: Option<Vec<u8>>,
 }
@@ -270,6 +278,7 @@ pub fn process_image(data: &[u8], spec: ImageSpec) -> Result<ProcessedImage, Pro
                 width: anim.width,
                 height: anim.height,
                 animated: true,
+                frames: anim.frames,
                 thumbnail,
             });
         }
@@ -304,13 +313,14 @@ fn validate_frames<'a>(
 ) -> Result<Animation, ProcessError> {
     let mut first = None;
     let mut n = 0usize;
+    let canvas = (width as u64 * height as u64).max(1);
     for f in frames {
         let f = f.map_err(invalid)?;
         if first.is_none() {
             first = Some(DynamicImage::ImageRgba8(f.into_buffer()));
         }
         n += 1;
-        if n >= MAX_VALIDATED_FRAMES {
+        if n >= MAX_VALIDATED_FRAMES || (n as u64 + 1) * canvas > MAX_VALIDATED_PIXELS {
             break;
         }
     }
@@ -369,6 +379,7 @@ fn finish_static(
         width,
         height,
         animated: false,
+        frames: 1,
         thumbnail,
     })
 }
@@ -412,6 +423,161 @@ fn ext_of(f: ImageFormat) -> &'static str {
         ImageFormat::Jpeg => "jpg",
         _ => "png",
     }
+}
+
+// ─── GIF → animated WebP ──────────────────────────────────────────────────
+
+/// Lossy quality for transcoded animations (libwebp scale, 0-100).
+pub const WEBP_QUALITY: f32 = 75.0;
+/// Default transcoding budget: source canvas pixels × frames. Lossy WebP
+/// encoding costs orders of magnitude more per pixel than GIF decoding, so
+/// this is much smaller than [`MAX_VALIDATED_PIXELS`] (≈ 480×270 × 380 frames).
+pub const TRANSCODE_MAX_PIXELS: u64 = 50_000_000;
+/// Default transcoding frame cap.
+pub const TRANSCODE_MAX_FRAMES: usize = 1000;
+
+/// Bounds for [`transcode_gif`].
+#[derive(Clone, Copy, Debug)]
+pub struct TranscodeLimits {
+    /// Output canvas bound (both sides); larger animations are downscaled.
+    pub max_dim: u32,
+    /// Most frames that will be transcoded.
+    pub max_frames: usize,
+    /// Budget for source canvas pixels × frames.
+    pub max_pixels: u64,
+    /// Checked between frames: give up once this instant has passed.
+    pub deadline: Option<std::time::Instant>,
+}
+
+impl TranscodeLimits {
+    pub fn new(max_dim: u32) -> Self {
+        Self {
+            max_dim,
+            max_frames: TRANSCODE_MAX_FRAMES,
+            max_pixels: TRANSCODE_MAX_PIXELS,
+            deadline: None,
+        }
+    }
+}
+
+/// An animated lossy WebP produced by [`transcode_gif`].
+#[derive(Debug)]
+pub struct Transcoded {
+    pub data: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    pub frames: usize,
+    /// Sum of the frame durations.
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum TranscodeError {
+    /// The animation is larger than the budget allows (caller keeps the original).
+    #[error("animation exceeds the transcoding budget")]
+    OverBudget,
+    /// The deadline passed (caller keeps the original).
+    #[error("transcoding took too long")]
+    Timeout,
+    /// The input is not a valid GIF.
+    #[error(transparent)]
+    Invalid(#[from] ProcessError),
+    #[error("WebP encoder failed: {0}")]
+    Encoder(String),
+}
+
+/// GIF frame delay as played back: browsers treat delays of 0-10 ms as 100 ms.
+fn playback_delay_ms(delay: image::Delay) -> u64 {
+    let (num, den) = delay.numer_denom_ms();
+    let ms = (num as u64 + den.max(1) as u64 / 2) / den.max(1) as u64;
+    if ms <= 10 { 100 } else { ms }
+}
+
+/// Fit `(w, h)` inside `max`×`max`, keeping the aspect ratio.
+fn fit_within(w: u32, h: u32, max: u32) -> (u32, u32) {
+    if w <= max && h <= max {
+        return (w, h);
+    }
+    let scale = max as f64 / w.max(h) as f64;
+    let f = |v: u32| ((v as f64 * scale).round() as u32).clamp(1, max);
+    (f(w), f(h))
+}
+
+/// Re-encode an animated GIF as an animated lossy WebP, preserving frame
+/// timing and the loop count, downscaling to `limits.max_dim`. Frames are
+/// decoded and encoded one at a time (memory stays at a few canvases), and the
+/// pixel / frame budget and deadline are enforced before each frame. CPU-bound:
+/// run on a blocking thread.
+pub fn transcode_gif(data: &[u8], limits: TranscodeLimits) -> Result<Transcoded, TranscodeError> {
+    use image::metadata::LoopCount;
+    use webp_animation::{
+        AnimParams, Encoder, EncoderOptions, EncodingConfig, EncodingType, LossyEncodingConfig,
+    };
+
+    let enc_err = |e: webp_animation::Error| TranscodeError::Encoder(e.to_string());
+    let mut d = GifDecoder::new(Cursor::new(data)).map_err(invalid)?;
+    d.set_limits(self::limits()).map_err(invalid)?;
+    let (w, h) = d.dimensions();
+    check_dims(w, h)?;
+    let canvas = w as u64 * h as u64;
+    if canvas > limits.max_pixels {
+        return Err(TranscodeError::OverBudget);
+    }
+    // WebP stores the loop count in 16 bits (0 = forever).
+    let loop_count = match d.loop_count() {
+        LoopCount::Infinite => 0,
+        LoopCount::Finite(n) => n.get().min(u16::MAX as u32) as i32,
+    };
+    let (ow, oh) = fit_within(w, h, limits.max_dim.max(1));
+    let options = EncoderOptions {
+        anim_params: AnimParams { loop_count },
+        encoding_config: Some(EncodingConfig {
+            // libwebp's default lossy preset (the crate's default uses 1 segment).
+            encoding_type: EncodingType::Lossy(LossyEncodingConfig {
+                segments: 4,
+                ..LossyEncodingConfig::default()
+            }),
+            quality: WEBP_QUALITY,
+            method: 4,
+        }),
+        ..EncoderOptions::default()
+    };
+    let mut encoder = Encoder::new_with_options((ow, oh), options).map_err(enc_err)?;
+    let mut timestamp: u64 = 0;
+    let mut frames = 0usize;
+    for frame in d.into_frames() {
+        if frames >= limits.max_frames || (frames as u64 + 1) * canvas > limits.max_pixels {
+            return Err(TranscodeError::OverBudget);
+        }
+        if limits
+            .deadline
+            .is_some_and(|t| std::time::Instant::now() >= t)
+        {
+            return Err(TranscodeError::Timeout);
+        }
+        let frame = frame.map_err(invalid)?;
+        let delay = playback_delay_ms(frame.delay());
+        let mut rgba = frame.into_buffer();
+        if (ow, oh) != (w, h) {
+            rgba = image::imageops::resize(&rgba, ow, oh, image::imageops::FilterType::Triangle);
+        }
+        let ts = i32::try_from(timestamp).map_err(|_| TranscodeError::OverBudget)?;
+        encoder.add_frame(rgba.as_raw(), ts).map_err(enc_err)?;
+        timestamp += delay;
+        frames += 1;
+    }
+    if frames == 0 {
+        return Err(ProcessError::Invalid("no frames".into()).into());
+    }
+    let end = i32::try_from(timestamp).map_err(|_| TranscodeError::OverBudget)?;
+    let out = encoder.finalize(end).map_err(enc_err)?;
+    Ok(Transcoded {
+        data: out.to_vec(),
+        width: ow,
+        height: oh,
+        frames,
+        duration_ms: timestamp,
+    })
 }
 
 // ─── audio ────────────────────────────────────────────────────────────────
@@ -670,6 +836,151 @@ mod tests {
             process_image(b"<svg/>", spec),
             Err(ProcessError::Unsupported(_))
         ));
+    }
+
+    /// Animated GIF of moving gradients (what lossy WebP is good at) with the
+    /// given frame delays.
+    fn gradient_gif(
+        w: u32,
+        h: u32,
+        delays_ms: &[u32],
+        repeat: image::codecs::gif::Repeat,
+    ) -> Vec<u8> {
+        use image::codecs::gif::GifEncoder;
+        let mut out = Vec::new();
+        {
+            let mut enc = GifEncoder::new_with_speed(&mut out, 10);
+            enc.set_repeat(repeat).unwrap();
+            for (i, d) in delays_ms.iter().enumerate() {
+                let shift = i as u32 * 9;
+                let buf = image::RgbaImage::from_fn(w, h, |x, y| {
+                    image::Rgba([
+                        ((x + shift) * 255 / (w + shift)) as u8,
+                        (y * 255 / h) as u8,
+                        (((x + y + shift) * 3) % 256) as u8,
+                        255,
+                    ])
+                });
+                let delay = image::Delay::from_numer_denom_ms(*d, 1);
+                enc.encode_frame(image::Frame::from_parts(buf, 0, 0, delay))
+                    .unwrap();
+            }
+        }
+        out
+    }
+
+    /// `(width, height, per-frame delays in ms, loop count; None = forever)`.
+    fn decode_webp_animation(data: &[u8]) -> (u32, u32, Vec<u32>, Option<u32>) {
+        let d = WebPDecoder::new(Cursor::new(data)).unwrap();
+        assert!(d.has_animation());
+        let (w, h) = d.dimensions();
+        let loops = match d.loop_count() {
+            image::metadata::LoopCount::Infinite => None,
+            image::metadata::LoopCount::Finite(n) => Some(n.get()),
+        };
+        let delays = d
+            .into_frames()
+            .map(|f| {
+                let (n, den) = f.unwrap().delay().numer_denom_ms();
+                n / den
+            })
+            .collect();
+        (w, h, delays, loops)
+    }
+
+    #[test]
+    fn gifs_transcode_to_animated_webp() {
+        use image::codecs::gif::Repeat;
+        let gif = gradient_gif(160, 120, &[70, 120, 50, 0], Repeat::Infinite);
+        let t = transcode_gif(&gif, TranscodeLimits::new(1024)).unwrap();
+        assert_eq!(sniff(&t.data).mime, "image/webp");
+        assert_eq!((t.width, t.height, t.frames), (160, 120, 4));
+        // A 0 ms GIF delay plays as 100 ms in browsers; keep that timing.
+        assert_eq!(t.duration_ms, 70 + 120 + 50 + 100);
+        let (w, h, delays, loops) = decode_webp_animation(&t.data);
+        assert_eq!((w, h), (160, 120));
+        assert_eq!(delays, vec![70, 120, 50, 100]);
+        assert_eq!(loops, None);
+        assert!(
+            t.data.len() < gif.len(),
+            "webp {} vs gif {}",
+            t.data.len(),
+            gif.len()
+        );
+        // the WebP passes the regular upload validation as an animation
+        let p = process_image(
+            &t.data,
+            ImageSpec {
+                max_dim: 1024,
+                allow_animated: true,
+                thumbnail: Thumbnail::Never,
+            },
+        )
+        .unwrap();
+        assert!(p.animated);
+        assert_eq!(p.frames, 4);
+
+        // finite loop counts survive; oversized canvases are downscaled
+        let gif = gradient_gif(300, 150, &[40, 40], Repeat::Finite(3));
+        let t = transcode_gif(&gif, TranscodeLimits::new(100)).unwrap();
+        assert_eq!((t.width, t.height), (100, 50));
+        let (w, h, delays, loops) = decode_webp_animation(&t.data);
+        assert_eq!((w, h, delays), (100, 50, vec![40, 40]));
+        assert_eq!(loops, Some(3));
+    }
+
+    #[test]
+    fn gif_transcoding_is_bounded() {
+        let data = gif(3); // 16×12, 3 frames
+        let mut l = TranscodeLimits::new(512);
+        l.max_pixels = 16 * 12 * 2;
+        assert_eq!(
+            transcode_gif(&data, l).unwrap_err(),
+            TranscodeError::OverBudget
+        );
+        l.max_pixels = 16 * 12 - 1;
+        assert_eq!(
+            transcode_gif(&data, l).unwrap_err(),
+            TranscodeError::OverBudget
+        );
+        let mut l = TranscodeLimits::new(512);
+        l.max_frames = 2;
+        assert_eq!(
+            transcode_gif(&data, l).unwrap_err(),
+            TranscodeError::OverBudget
+        );
+        let mut l = TranscodeLimits::new(512);
+        l.deadline = Some(std::time::Instant::now());
+        assert_eq!(
+            transcode_gif(&data, l).unwrap_err(),
+            TranscodeError::Timeout
+        );
+        // exactly at the budget is fine
+        let mut l = TranscodeLimits::new(512);
+        l.max_pixels = 16 * 12 * 3;
+        l.max_frames = 3;
+        assert_eq!(transcode_gif(&data, l).unwrap().frames, 3);
+    }
+
+    #[test]
+    fn malformed_gifs_fail_transcoding_cleanly() {
+        let data = gradient_gif(64, 48, &[50, 50, 50], image::codecs::gif::Repeat::Infinite);
+        for bad in [
+            &data[..data.len() / 2],
+            &data[..20],
+            b"GIF89a\xff\xff\xff\xff garbage".as_slice(),
+            png(4, 4).as_slice(),
+            b"".as_slice(),
+        ] {
+            assert!(
+                matches!(
+                    transcode_gif(bad, TranscodeLimits::new(512)),
+                    Err(TranscodeError::Invalid(_))
+                ),
+                "{:?}",
+                &bad[..bad.len().min(12)]
+            );
+        }
     }
 
     #[test]

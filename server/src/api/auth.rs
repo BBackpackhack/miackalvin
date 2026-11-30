@@ -616,7 +616,8 @@ async fn totp_enable(
     }))
 }
 
-async fn verify_password(state: &AppState, user: UserId, pw: String) -> ApiResult<()> {
+/// Re-authentication for sensitive changes (`password` field error on mismatch).
+pub(crate) async fn verify_password(state: &AppState, user: UserId, pw: String) -> ApiResult<()> {
     let hash: Option<String> =
         sqlx::query_scalar("SELECT password_hash FROM user_credentials WHERE user_id = $1")
             .bind(user.0)

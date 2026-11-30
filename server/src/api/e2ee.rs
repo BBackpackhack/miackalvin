@@ -8,6 +8,13 @@
 //! envelope kind. A handshake (commit) must name the current epoch; the first
 //! one wins and advances the epoch, concurrent commits for the same epoch get
 //! `409 Conflict` and must be rebased by the client.
+//!
+//! Welcomes are addressed to recipient devices. A device lists its pending
+//! welcomes (paged by `(channel, seq)`) and acks each one once processed,
+//! which removes it from the recipient list; a welcome is deleted when no
+//! recipient is left. Revoking a device drops it from every recipient list,
+//! and an hourly job deletes welcomes older than [`WELCOME_TTL_SECS`] or
+//! whose recipients are all gone (covers clients that never ack).
 
 use super::{Json, Path, Query, no_content};
 use crate::auth::Auth;
@@ -26,6 +33,7 @@ use miackalvin_proto::routes as r;
 use miackalvin_proto::*;
 use sqlx::Row;
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 const IDENTITY_KEY_LEN: usize = 32;
 const SIGNATURE_LEN: usize = 64;
@@ -35,6 +43,10 @@ const KEY_PACKAGE_MAX: usize = 16 * 1024;
 const MLS_PAYLOAD_MAX: usize = 256 * 1024;
 const MAX_WELCOME_RECIPIENTS: usize = 1000;
 const BACKUP_MAX: usize = 1024 * 1024;
+/// Pending welcomes older than this are deleted (30 days).
+pub const WELCOME_TTL_SECS: i64 = 30 * 24 * 3600;
+const WELCOMES_PAGE_DEFAULT: u32 = 200;
+const WELCOMES_PAGE_MAX: u32 = 500;
 const KDF_PARAMS_MAX: usize = 4096;
 
 pub fn router() -> Router<AppState> {
@@ -54,6 +66,7 @@ pub fn router() -> Router<AppState> {
             get(list_group_messages).post(post_group_message),
         )
         .route(r::E2EE_WELCOMES, get(welcomes))
+        .route(r::E2EE_WELCOME, delete(ack_welcome))
         .route(
             r::E2EE_BACKUP,
             get(get_backup)
@@ -219,9 +232,75 @@ async fn delete_device(
         .bind(id.0)
         .execute(&mut *tx)
         .await?;
+    drop_welcome_recipients(&mut tx, &[id.0]).await?;
     tx.commit().await?;
     notify_device_list(&state, auth.user_id).await;
     Ok(no_content())
+}
+
+/// Forget pending welcomes addressed to `devices` (revoked or deleted):
+/// remove them from recipient lists and delete welcomes nobody is left to
+/// fetch.
+pub async fn drop_welcome_recipients(
+    conn: &mut sqlx::PgConnection,
+    devices: &[uuid::Uuid],
+) -> sqlx::Result<()> {
+    if devices.is_empty() {
+        return Ok(());
+    }
+    let emptied: Vec<(uuid::Uuid, i64)> = sqlx::query_as(
+        "UPDATE mls_messages SET recipients = ARRAY(SELECT r FROM unnest(recipients) r WHERE NOT (r = ANY($1)))
+         WHERE kind = 'welcome' AND recipients && $1
+         RETURNING channel_id, seq, cardinality(recipients) = 0 AS empty",
+    )
+    .bind(devices)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .filter_map(|(c, s, empty): (uuid::Uuid, i64, bool)| empty.then_some((c, s)))
+    .collect();
+    if emptied.is_empty() {
+        return Ok(());
+    }
+    let (channels, seqs): (Vec<uuid::Uuid>, Vec<i64>) = emptied.into_iter().unzip();
+    sqlx::query(
+        "DELETE FROM mls_messages WHERE kind = 'welcome'
+           AND (channel_id, seq) IN (SELECT * FROM unnest($1::uuid[], $2::bigint[]))",
+    )
+    .bind(&channels)
+    .bind(&seqs)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Delete welcomes older than `older_than_secs` and welcomes none of whose
+/// recipients is a live device any more. Returns how many were deleted.
+pub async fn prune_welcomes(state: &AppState, older_than_secs: i64) -> anyhow::Result<u64> {
+    Ok(sqlx::query(
+        "DELETE FROM mls_messages m WHERE m.kind = 'welcome' AND (
+             m.created_at < now() - make_interval(secs => $1::float8)
+             OR NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = ANY(m.recipients) AND NOT d.revoked))",
+    )
+    .bind(older_than_secs as f64)
+    .execute(&state.db)
+    .await?
+    .rows_affected())
+}
+
+/// Background worker: hourly welcome pruning.
+pub fn spawn(state: AppState) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(3600));
+        loop {
+            tick.tick().await;
+            match prune_welcomes(&state, WELCOME_TTL_SECS).await {
+                Ok(0) => {}
+                Ok(n) => tracing::debug!(n, "pruned MLS welcomes"),
+                Err(e) => tracing::warn!(?e, "MLS welcome pruning failed"),
+            }
+        }
+    });
 }
 
 async fn user_devices(
@@ -667,13 +746,31 @@ async fn post_group_message(
 async fn welcomes(
     State(state): State<AppState>,
     auth: Auth,
+    Query(q): Query<WelcomesQuery>,
 ) -> ApiResult<axum::Json<Vec<MlsEnvelope>>> {
     let device = session_device(&auth)?;
+    let limit = q
+        .limit
+        .unwrap_or(WELCOMES_PAGE_DEFAULT)
+        .clamp(1, WELCOMES_PAGE_MAX) as i64;
+    // Keyset cursor: `after_channel` alone skips that whole channel.
+    let cursor = match (q.after_channel, q.after_seq) {
+        (None, None) => None,
+        (Some(c), seq) => Some((c.0, seq.map_or(i64::MAX, |s| s.min(i64::MAX as u64) as i64))),
+        (None, Some(_)) => {
+            return Err(ApiError::field("after_seq", "requires after_channel"));
+        }
+    };
     let rows = sqlx::query(
         "SELECT channel_id, seq, sender_device, kind, payload, created_at FROM mls_messages
-         WHERE kind = 'welcome' AND $1 = ANY(recipients) ORDER BY created_at, seq LIMIT 200",
+         WHERE kind = 'welcome' AND recipients @> ARRAY[$1]::uuid[]
+           AND ($2::uuid IS NULL OR (channel_id, seq) > ($2, $3))
+         ORDER BY channel_id, seq LIMIT $4",
     )
     .bind(device.0)
+    .bind(cursor.map(|c| c.0))
+    .bind(cursor.map_or(0, |c| c.1))
+    .bind(limit)
     .fetch_all(&state.db)
     .await?;
     Ok(axum::Json(
@@ -681,6 +778,41 @@ async fn welcomes(
             .map(envelope_from_row)
             .collect::<sqlx::Result<_>>()?,
     ))
+}
+
+/// The current device processed a welcome: stop listing it for this device,
+/// and delete it once every recipient has acked.
+async fn ack_welcome(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path((channel, seq)): Path<(ChannelId, u64)>,
+) -> ApiResult<StatusCode> {
+    let device = session_device(&auth)?;
+    let not_found = || ApiError::not_found("welcome");
+    let seq = i64::try_from(seq).map_err(|_| not_found())?;
+    let mut tx = state.db.begin().await?;
+    let remaining: i32 = sqlx::query_scalar(
+        "UPDATE mls_messages SET recipients = array_remove(recipients, $3)
+         WHERE channel_id = $1 AND seq = $2 AND kind = 'welcome' AND recipients @> ARRAY[$3]::uuid[]
+         RETURNING cardinality(recipients)",
+    )
+    .bind(channel.0)
+    .bind(seq)
+    .bind(device.0)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(not_found)?;
+    if remaining == 0 {
+        sqlx::query(
+            "DELETE FROM mls_messages WHERE channel_id = $1 AND seq = $2 AND kind = 'welcome'",
+        )
+        .bind(channel.0)
+        .bind(seq)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(no_content())
 }
 
 // ─── key backup ───────────────────────────────────────────────────────────

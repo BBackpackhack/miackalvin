@@ -338,3 +338,162 @@ async fn proxy_disabled_without_provider() {
     let p = miackalvin_server::api::gifs::proxy_path("https://media.tenor.com/a.gif");
     assert_eq!(raw_get(&srv, &p).await.status(), 404);
 }
+
+/// Animated GIF of moving gradients (lossy WebP compresses these far better
+/// than GIF's 256-colour LZW).
+fn gradient_gif(frames: usize, w: u32, h: u32, delay_ms: u32) -> Vec<u8> {
+    use image::codecs::gif::{GifEncoder, Repeat};
+    let mut out = Vec::new();
+    {
+        let mut enc = GifEncoder::new_with_speed(&mut out, 10);
+        enc.set_repeat(Repeat::Infinite).unwrap();
+        for i in 0..frames as u32 {
+            let buf = image::RgbaImage::from_fn(w, h, |x, y| {
+                image::Rgba([
+                    ((x + 7 * i) * 255 / (w + 7 * i)) as u8,
+                    (y * 255 / h) as u8,
+                    (((x + y + 7 * i) * 3) % 256) as u8,
+                    255,
+                ])
+            });
+            let delay = image::Delay::from_numer_denom_ms(delay_ms, 1);
+            enc.encode_frame(image::Frame::from_parts(buf, 0, 0, delay))
+                .unwrap();
+        }
+    }
+    out
+}
+
+/// A GIF with a `w`×`h` canvas and `frames` frames, cheap to produce: a
+/// gradient first frame followed by 1×1 frames (the decoder still composites
+/// the whole canvas for each one, so this costs `frames × w × h` to process).
+/// Transcoded, it would shrink a lot — so a `.gif` result means the budget,
+/// not the size comparison, kept the original.
+fn huge_canvas_gif(frames: usize, w: u32, h: u32) -> Vec<u8> {
+    use image::codecs::gif::{GifEncoder, Repeat};
+    let mut out = Vec::new();
+    {
+        let mut enc = GifEncoder::new_with_speed(&mut out, 30);
+        enc.set_repeat(Repeat::Infinite).unwrap();
+        let first = image::RgbaImage::from_fn(w, h, |x, y| {
+            image::Rgba([
+                (x * 255 / w) as u8,
+                (y * 255 / h) as u8,
+                ((x + y) * 255 / (w + h)) as u8,
+                255,
+            ])
+        });
+        enc.encode_frame(image::Frame::new(first)).unwrap();
+        for i in 1..frames {
+            let dot = image::RgbaImage::from_pixel(1, 1, image::Rgba([i as u8, 0, 0, 255]));
+            let delay = image::Delay::from_numer_denom_ms(50, 1);
+            enc.encode_frame(image::Frame::from_parts(dot, i as u32 % w, 0, delay))
+                .unwrap();
+        }
+    }
+    out
+}
+
+/// `(frame count, per-frame delays in ms)` of an animated WebP.
+fn webp_frames(data: &[u8]) -> Vec<u32> {
+    use image::AnimationDecoder;
+    let d = image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(data)).unwrap();
+    assert!(d.has_animation());
+    d.into_frames()
+        .map(|f| {
+            let (n, den) = f.unwrap().delay().numer_denom_ms();
+            n / den
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn library_gifs_are_transcoded_to_animated_webp() {
+    let srv = TestServer::start().await;
+    let alice = srv.user("alice").await;
+    let g = guild(&alice, "GIF Club").await;
+
+    let src = gradient_gif(5, 120, 90, 80);
+    let up = alice
+        .upload(UploadKind::Gif, "dance.gif", "image/gif", src.clone())
+        .await
+        .unwrap();
+    assert!(
+        up.key.starts_with("gif/") && up.key.ends_with(".webp"),
+        "{}",
+        up.key
+    );
+    assert_eq!(up.content_type, "image/webp");
+    assert!(up.animated);
+    assert_eq!((up.width, up.height), (Some(120), Some(90)));
+    assert!(up.size < src.len() as u64, "{} vs {}", up.size, src.len());
+    let gif: Gif = alice
+        .post(
+            routes::GUILD_GIFS,
+            &[&g.guild.id],
+            &CreateGifRequest {
+                upload_id: up.upload_id,
+                title: "Dance".into(),
+                tags: vec![],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(gif.key, up.key);
+    assert_eq!((gif.width, gif.height), (120, 90));
+
+    // served as an inline animated WebP with the source's frames and timing
+    let resp = raw_get(&srv, &format!("/media/{}", gif.key)).await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.headers()["content-type"], "image/webp");
+    assert_eq!(resp.headers()["x-content-type-options"], "nosniff");
+    assert!(resp.headers().get("content-disposition").is_none());
+    let body = resp.bytes().await.unwrap();
+    assert_eq!(body.len() as u64, up.size);
+    assert_eq!(webp_frames(&body), vec![80; 5]);
+    // the static first-frame preview is unchanged
+    let resp = raw_get(&srv, &format!("/media/{}", gif.preview_key)).await;
+    assert_eq!(resp.headers()["content-type"], "image/webp");
+    let preview = image::load_from_memory(&resp.bytes().await.unwrap()).unwrap();
+    assert_eq!((preview.width(), preview.height()), (120, 90));
+
+    // over the transcoding budget (frames × canvas pixels): the validated
+    // original is kept
+    let big = huge_canvas_gif(52, 1000, 1000);
+    let up = alice
+        .upload(UploadKind::Gif, "big.gif", "image/gif", big.clone())
+        .await
+        .unwrap();
+    assert!(up.key.ends_with(".gif"), "{}", up.key);
+    assert_eq!(up.content_type, "image/gif");
+    assert!(up.animated);
+    let resp = raw_get(&srv, &format!("/media/{}", up.key)).await;
+    assert_eq!(resp.headers()["content-type"], "image/gif");
+    assert_eq!(resp.bytes().await.unwrap().to_vec(), big);
+
+    // malformed GIFs are rejected cleanly
+    for bad in [
+        src[..src.len() / 2].to_vec(),
+        b"GIF89a\x10\x00\x10\x00junk".to_vec(),
+    ] {
+        let f = alice
+            .upload(UploadKind::Gif, "broken.gif", "image/gif", bad)
+            .await
+            .unwrap_err();
+        assert_eq!(f.status, 400, "{:?}", f.body);
+        assert_eq!(f.body.code, ErrorCode::ValidationFailed);
+    }
+
+    // message attachments keep the user's original file
+    let up = alice
+        .upload(
+            UploadKind::Attachment,
+            "dance.gif",
+            "image/gif",
+            src.clone(),
+        )
+        .await
+        .unwrap();
+    assert!(up.key.ends_with(".gif"), "{}", up.key);
+    assert_eq!(up.content_type, "image/gif");
+}

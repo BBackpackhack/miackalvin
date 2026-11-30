@@ -65,9 +65,13 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 symphonia = { version = "0.5", default-features = false, features = ["ogg", "vorbis", "mp3", "wav", "pcm", "flac", "isomp4", "aac", "mkv"] }
 webauthn-rs = { version = "0.6", features = ["danger-allow-state-serialisation", "conditional-ui"] }
 scraper = "0.29"
+# Animated GIF → lossy WebP (libwebp compiled in from source; no system library or binary needed).
+webp-animation = { version = "0.10", default-features = false, features = ["static"] }
 
 [dev-dependencies]
 reqwest = { workspace = true, features = ["multipart"] }
 miackalvin-voice-api.workspace = true
 miackalvin-voice-native = { path = "../crates/voice-native", default-features = false }
 tokio-tungstenite = "0.26"
+# Software WebAuthn authenticator in the passkey tests.
+p256 = { version = "0.13", features = ["ecdsa"] }

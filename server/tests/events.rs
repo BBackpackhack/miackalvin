@@ -366,3 +366,114 @@ async fn worker_advances_statuses() {
         0
     );
 }
+
+/// `(me_interested, interested_count)` of the next EVENT_UPDATE for `id` on
+/// each gateway.
+async fn rsvp_views(gws: &mut [&mut Gateway], id: EventId) -> Vec<(bool, u32)> {
+    let mut out = vec![];
+    for gw in gws.iter_mut() {
+        let ev = gw
+            .expect(|e| match e {
+                Event::EventUpdate(x) if x.id == id => Some(x.clone()),
+                _ => None,
+            })
+            .await;
+        out.push((ev.me_interested, ev.interested_count));
+    }
+    out
+}
+
+/// EVENT_CREATE / EVENT_UPDATE are tailored per recipient: everyone sees the
+/// shared interest count, but `me_interested` is their own RSVP state.
+#[tokio::test]
+async fn broadcasts_carry_each_recipients_rsvp() {
+    let srv = TestServer::start().await;
+    let alice = srv.user("alice").await;
+    let bob = srv.user("bob").await;
+    let carol = srv.user("carol").await;
+    let g = guild(&alice, "RSVP club").await;
+    let gid = g.guild.id;
+    join(&alice, &g, &bob).await;
+    join(&alice, &g, &carol).await;
+    let mut agw = alice.gateway().await;
+    let mut bgw = bob.gateway().await;
+    let mut cgw = carol.gateway().await;
+    let soon = Utc::now() + Duration::days(1);
+
+    let ev: ScheduledEvent = alice
+        .post(routes::GUILD_EVENTS, &[&gid], &external("Party", soon))
+        .await
+        .unwrap();
+    for gw in [&mut agw, &mut bgw, &mut cgw] {
+        let created = gw
+            .expect(|e| match e {
+                Event::EventCreate(x) if x.id == ev.id => Some(x.clone()),
+                _ => None,
+            })
+            .await;
+        assert!(!created.me_interested);
+    }
+
+    // bob is interested, alice and carol are not
+    bob.put_empty(routes::GUILD_EVENT_INTEREST, &[&gid, &ev.id])
+        .await
+        .unwrap();
+    assert_eq!(
+        rsvp_views(&mut [&mut agw, &mut bgw, &mut cgw], ev.id).await,
+        vec![(false, 1), (true, 1), (false, 1)]
+    );
+
+    // an organiser edit keeps everyone's own RSVP state
+    let renamed: ScheduledEvent = alice
+        .patch(
+            routes::GUILD_EVENT,
+            &[&gid, &ev.id],
+            &UpdateEventRequest {
+                name: Some("Party!".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(!renamed.me_interested);
+    assert_eq!(
+        rsvp_views(&mut [&mut agw, &mut bgw, &mut cgw], ev.id).await,
+        vec![(false, 1), (true, 1), (false, 1)]
+    );
+
+    // carol joins in
+    carol
+        .put_empty(routes::GUILD_EVENT_INTEREST, &[&gid, &ev.id])
+        .await
+        .unwrap();
+    assert_eq!(
+        rsvp_views(&mut [&mut agw, &mut bgw, &mut cgw], ev.id).await,
+        vec![(false, 2), (true, 2), (true, 2)]
+    );
+
+    // worker-driven status changes are tailored too
+    sqlx::query("UPDATE scheduled_events SET start_at = now() - interval '1 minute' WHERE id = $1")
+        .bind(ev.id.0)
+        .execute(&srv.state.db)
+        .await
+        .unwrap();
+    miackalvin_server::api::events::run_transitions(&srv.state)
+        .await
+        .unwrap();
+    assert_eq!(
+        rsvp_views(&mut [&mut agw, &mut bgw, &mut cgw], ev.id).await,
+        vec![(false, 2), (true, 2), (true, 2)]
+    );
+
+    // bob changes his mind
+    bob.delete(routes::GUILD_EVENT_INTEREST, &[&gid, &ev.id])
+        .await
+        .unwrap();
+    assert_eq!(
+        rsvp_views(&mut [&mut agw, &mut bgw, &mut cgw], ev.id).await,
+        vec![(false, 1), (false, 1), (true, 1)]
+    );
+    // the REST view agrees
+    let carols: Vec<ScheduledEvent> = carol.get(routes::GUILD_EVENTS, &[&gid]).await.unwrap();
+    assert!(carols[0].me_interested && carols[0].status == EventStatus::Active);
+}
