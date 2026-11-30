@@ -186,6 +186,11 @@ pub struct GifConfig {
     /// `none` | `tenor` | `klipy` | `giphy`
     pub provider: Option<String>,
     pub api_key: Option<String>,
+    /// Override the provider's API base URL (self-hosted mirrors / tests).
+    pub base_url: Option<String>,
+    /// Extra media hosts (`host` or `host:port`) the GIF proxy may fetch from,
+    /// in addition to the provider's built-in CDN allow-list.
+    pub media_hosts: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
