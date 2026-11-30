@@ -199,10 +199,27 @@ async fn register_start(
         CEREMONY_TTL_SECS,
     )
     .await?;
+    let mut options = serde_json::to_value(&ccr).map_err(|_| ApiError::internal())?;
+    prefer_discoverable(&mut options);
     Ok(axum::Json(WebauthnStartResponse {
         ceremony_id: ticket,
-        options: serde_json::to_value(&ccr).map_err(|_| ApiError::internal())?,
+        options,
     }))
+}
+
+/// `webauthn-rs` asks for non-discoverable credentials; prefer discoverable
+/// ones so a new passkey also works for passwordless sign-in. Verification
+/// doesn't depend on this (discoverable credentials are accepted either way).
+fn prefer_discoverable(options: &mut serde_json::Value) {
+    if let Some(sel) = options
+        .get_mut("publicKey")
+        .and_then(|pk| pk.get_mut("authenticatorSelection"))
+        .and_then(serde_json::Value::as_object_mut)
+        && sel.get("residentKey").and_then(serde_json::Value::as_str) != Some("required")
+    {
+        sel.insert("residentKey".into(), serde_json::json!("preferred"));
+        sel.insert("requireResidentKey".into(), serde_json::json!(false));
+    }
 }
 
 async fn register_finish(
@@ -572,4 +589,23 @@ async fn delete_credential(
         .await?;
     notify_current_user(&state, auth.user_id).await?;
     Ok(no_content())
+}
+
+#[cfg(test)]
+mod discoverable_tests {
+    #[test]
+    fn prefers_discoverable_but_keeps_required() {
+        let mut v = serde_json::json!({ "publicKey": { "authenticatorSelection": { "residentKey": "discouraged", "requireResidentKey": false } } });
+        super::prefer_discoverable(&mut v);
+        assert_eq!(
+            v["publicKey"]["authenticatorSelection"]["residentKey"],
+            "preferred"
+        );
+        let mut r = serde_json::json!({ "publicKey": { "authenticatorSelection": { "residentKey": "required", "requireResidentKey": true } } });
+        super::prefer_discoverable(&mut r);
+        assert_eq!(
+            r["publicKey"]["authenticatorSelection"]["residentKey"],
+            "required"
+        );
+    }
 }
