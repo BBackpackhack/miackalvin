@@ -8,6 +8,7 @@
 //! can cheaply decide what to re-render. [`SharedStore`] wraps a store in a
 //! lock and fans out change notifications to subscribers.
 
+mod e2ee;
 mod messages;
 mod shared;
 mod views;
@@ -48,11 +49,13 @@ bitflags::bitflags! {
         const NOTICES       = 1 << 16;
         const INVITES       = 1 << 17;
         const INSTANCE      = 1 << 18;
+        /// E2EE manager state ([`Store::e2ee`]).
+        const E2EE          = 1 << 19;
     }
 }
 
 impl Slices {
-    pub const COUNT: usize = 19;
+    pub const COUNT: usize = 20;
 
     /// Index of a single-bit slice (for version arrays).
     pub fn index(self) -> Option<usize> {
@@ -170,6 +173,7 @@ pub struct Store {
     pub(crate) typing: HashMap<ChannelId, Vec<(UserId, Timestamp)>>,
     pub(crate) last_pin_at: HashMap<ChannelId, Option<Timestamp>>,
     pub(crate) decrypted: HashMap<MessageId, Decrypted>,
+    pub(crate) e2ee: crate::e2ee::E2eeView,
     pub(crate) notices: Vec<String>,
     pub(crate) voice_join: Option<VoiceJoinInfo>,
     pub(crate) connection: ConnectionState,
@@ -206,6 +210,7 @@ impl Store {
             typing: HashMap::new(),
             last_pin_at: HashMap::new(),
             decrypted: HashMap::new(),
+            e2ee: Default::default(),
             notices: Vec::new(),
             voice_join: None,
             connection: ConnectionState::Idle,
@@ -295,7 +300,9 @@ impl Store {
         let member_versions = std::mem::take(&mut self.member_versions);
         let clock = self.clock;
         let decrypted = std::mem::take(&mut self.decrypted);
+        let e2ee = std::mem::take(&mut self.e2ee);
         *self = Store::new(self.window);
+        self.e2ee = e2ee;
         self.connection = connection;
         self.versions = versions;
         self.channel_versions = channel_versions;
@@ -596,7 +603,15 @@ impl Store {
             Event::MessageCreate(m) => self.on_message_create(m, ch),
             Event::MessageUpdate(m) => {
                 self.cache_user(&m.author, ch);
-                self.decrypted.remove(&m.id);
+                // e2ee: only a new ciphertext invalidates the plaintext.
+                let same_ciphertext = self
+                    .messages
+                    .get(&m.channel_id)
+                    .and_then(|w| w.get(m.id))
+                    .is_some_and(|old| old.encrypted == m.encrypted);
+                if !same_ciphertext {
+                    self.decrypted.remove(&m.id);
+                }
                 if let Some(w) = self.messages.get_mut(&m.channel_id)
                     && w.update((**m).clone())
                 {

@@ -279,6 +279,20 @@ impl Http {
     pub async fn upload(&self, kind: UploadKind, file: UploadFile) -> Result<UploadResponse> {
         self.upload_with_progress(kind, file, None).await
     }
+
+    /// GET an absolute (or same-origin) URL as raw bytes, e.g. an encrypted
+    /// attachment from [`Http::media_url`].
+    pub async fn get_bytes(&self, url: &str) -> Result<Vec<u8>> {
+        let creds = self.credentials();
+        #[cfg(not(target_arch = "wasm32"))]
+        let raw = native::send(&self.inner, &creds, Method::Get, url.to_string(), None).await?;
+        #[cfg(target_arch = "wasm32")]
+        let raw = web::send(&creds, Method::Get, url.to_string(), None).await?;
+        if raw.status >= 400 {
+            return decode_response::<()>(raw).map(|_| Vec::new());
+        }
+        Ok(raw.body)
+    }
 }
 
 pub(crate) fn encode_query<Q: Serialize + ?Sized>(q: &Q) -> Result<String> {

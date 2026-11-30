@@ -960,6 +960,12 @@ pub struct RegisterDeviceRequest {
     pub cross_signature: Option<Bytes>,
 }
 
+/// Rename one of your E2EE devices.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UpdateDeviceRequest {
+    pub name: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SetCrossSigningRequest {
     pub master_key: Bytes,

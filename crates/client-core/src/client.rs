@@ -5,10 +5,10 @@
 //! sends with nonce reconciliation, history paging, acks, typing throttling,
 //! guild subscriptions and voice state.
 
-use crate::e2ee::{E2ee, E2eeStatus, NoE2ee};
+use crate::e2ee::{E2ee, E2eeContext, E2eeStatus, NoE2ee};
 use crate::error::{ClientError, Result};
 use crate::gateway::{self, ConnectionState, GatewayHandle, GatewayOptions, GatewayOutput};
-use crate::http::{Credentials, Http};
+use crate::http::{Credentials, Http, ProgressFn, UploadFile};
 use crate::platform;
 use crate::store::{Decrypted, PageKind, SharedStore, Store};
 use miackalvin_proto::gateway::{Event, Subscribe, UpdatePresence, UpdateVoiceState};
@@ -118,10 +118,16 @@ pub fn new_nonce() -> String {
 
 impl Client {
     pub fn new(cfg: ClientConfig) -> Self {
+        let http = Http::new(cfg.base_url, cfg.credentials);
+        let store = SharedStore::new(Store::new(cfg.window));
+        cfg.e2ee.attach(E2eeContext {
+            http: http.clone(),
+            store: store.clone(),
+        });
         Self {
             inner: Arc::new(Inner {
-                http: Http::new(cfg.base_url, cfg.credentials),
-                store: SharedStore::new(Store::new(cfg.window)),
+                http,
+                store,
                 e2ee: cfg.e2ee,
                 presence: cfg.presence,
                 gateway: Mutex::new(None),
@@ -207,22 +213,13 @@ impl Client {
 
     fn handle_event(&self, event: Event) {
         self.inner.store.apply(&event);
-        match &event {
-            Event::MessageCreate(m) | Event::MessageUpdate(m) if m.encrypted.is_some() => {
-                self.decrypt_messages(vec![(**m).clone()]);
-            }
-            Event::MlsMessage(env) => {
-                let e2ee = self.inner.e2ee.clone();
-                let env = env.clone();
-                platform::spawn(async move { e2ee.on_mls_message(&env).await });
-            }
-            Event::DeviceListUpdate { user_id } => {
-                let e2ee = self.inner.e2ee.clone();
-                let u = *user_id;
-                platform::spawn(async move { e2ee.on_device_list_update(u).await });
-            }
-            _ => {}
+        if let Event::MessageCreate(m) | Event::MessageUpdate(m) = &event
+            && m.encrypted.is_some()
+        {
+            self.decrypt_messages(vec![(**m).clone()]);
         }
+        // MLS envelopes, device lists, membership changes, READY.
+        self.inner.e2ee.on_event(&event);
         let hooks: Vec<EventHook> = self
             .inner
             .hooks
@@ -238,11 +235,13 @@ impl Client {
         if self.inner.e2ee.status() != E2eeStatus::Ready {
             return;
         }
-        let msgs: Vec<Message> = msgs
+        let mut msgs: Vec<Message> = msgs
             .into_iter()
             .filter(|m| m.encrypted.is_some())
             .filter(|m| self.inner.store.read(|s| s.decrypted(m.id).is_none()))
             .collect();
+        // MLS ratchets forward: decrypt in send order.
+        msgs.sort_by_key(|m| m.id);
         if msgs.is_empty() {
             return;
         }
@@ -255,7 +254,7 @@ impl Client {
                 };
                 let d = match this.inner.e2ee.decrypt(&channel, &m).await {
                     Ok(body) => Decrypted::Ok(body),
-                    Err(e) => Decrypted::Failed(e.to_string()),
+                    Err(e) => Decrypted::Failed(crate::e2ee::manager::e2ee_message(&e)),
                 };
                 this.inner
                     .store
@@ -388,6 +387,7 @@ impl Client {
 
     /// Load the latest page unless the window is already loaded & attached.
     pub async fn ensure_loaded(&self, channel: ChannelId) -> Result<()> {
+        self.prepare_e2ee(channel);
         let fresh = self.inner.store.read(|s| {
             s.messages(channel)
                 .is_some_and(|w| w.loaded && w.is_attached())
@@ -535,7 +535,8 @@ impl Client {
         if let Some(c) = ch.as_ref().filter(|c| c.e2ee) {
             let body = E2eeMessageBody {
                 content: std::mem::take(&mut req.content),
-                attachments: vec![],
+                // Keys of files uploaded with `upload_attachment`.
+                attachments: self.inner.e2ee.take_attachments(&req.attachments),
                 reply_to: req.reply_to,
                 mentions: vec![],
                 sticker: req.sticker_ids.first().copied(),
@@ -558,6 +559,7 @@ impl Client {
             Ok(m) => {
                 if let Some(body) = plaintext {
                     // We know our own plaintext; no need to decrypt it.
+                    self.inner.e2ee.remember_sent(&m, &body);
                     self.inner
                         .store
                         .mutate(|s| s.set_decrypted(channel, m.id, Decrypted::Ok(body)));
@@ -585,6 +587,10 @@ impl Client {
         message: MessageId,
         content: String,
     ) -> Result<Message> {
+        let ch = self.inner.store.read(|s| s.channel(channel).cloned());
+        if let Some(c) = ch.filter(|c| c.e2ee) {
+            return self.edit_encrypted(&c, message, content).await;
+        }
         let m = self
             .inner
             .http
@@ -601,6 +607,93 @@ impl Client {
             .store
             .apply(&Event::MessageUpdate(Box::new(m.clone())));
         Ok(m)
+    }
+
+    /// E2EE edit: a fresh ciphertext whose body names the edited message.
+    async fn edit_encrypted(
+        &self,
+        channel: &Channel,
+        message: MessageId,
+        content: String,
+    ) -> Result<Message> {
+        let previous = self.inner.store.read(|s| match s.decrypted(message) {
+            Some(Decrypted::Ok(b)) => Some(b.clone()),
+            _ => None,
+        });
+        let previous = previous.ok_or_else(|| {
+            ClientError::E2ee("this message hasn't been decrypted on this device".into())
+        })?;
+        let body = E2eeMessageBody {
+            content,
+            edit_of: Some(message),
+            ..previous
+        };
+        let payload = self.inner.e2ee.encrypt(channel, &body).await?;
+        let m = self
+            .inner
+            .http
+            .edit_message(
+                channel.id,
+                message,
+                &EditMessageRequest {
+                    encrypted: Some(payload),
+                    ..Default::default()
+                },
+            )
+            .await?;
+        self.inner.e2ee.remember_sent(&m, &body);
+        self.inner
+            .store
+            .apply(&Event::MessageUpdate(Box::new(m.clone())));
+        self.inner
+            .store
+            .mutate(|s| s.set_decrypted(channel.id, message, Decrypted::Ok(body)));
+        Ok(m)
+    }
+
+    /// Upload a file for a message in `channel`: E2EE channels get it
+    /// encrypted client-side (the key travels inside the message), others a
+    /// normal attachment upload.
+    pub async fn upload_attachment(
+        &self,
+        channel: ChannelId,
+        file: UploadFile,
+        progress: Option<ProgressFn>,
+    ) -> Result<AttachmentRef> {
+        let e2ee = self
+            .inner
+            .store
+            .read(|s| s.channel(channel).map(|c| c.e2ee))
+            .unwrap_or(false);
+        if e2ee {
+            return self.inner.e2ee.upload_attachment(file, progress).await;
+        }
+        let filename = file.filename.clone();
+        let r = self
+            .inner
+            .http
+            .upload_with_progress(UploadKind::Attachment, file, progress)
+            .await?;
+        Ok(AttachmentRef {
+            upload_id: r.upload_id,
+            filename: Some(filename),
+            spoiler: false,
+            description: None,
+            waveform: None,
+        })
+    }
+
+    /// Opening an E2EE channel: join or create its MLS group in the background.
+    fn prepare_e2ee(&self, channel: ChannelId) {
+        let e2ee = self
+            .inner
+            .store
+            .read(|s| s.channel(channel).map(|c| c.e2ee))
+            .unwrap_or(false);
+        if e2ee && self.inner.e2ee.status() == E2eeStatus::Ready {
+            let e = self.inner.e2ee.clone();
+            platform::spawn(async move { e.prepare_channel(channel).await });
+        }
     }
 
     pub async fn delete_message(&self, channel: ChannelId, message: MessageId) -> Result<()> {
@@ -729,6 +822,8 @@ impl Client {
             .await?;
         let id = c.id;
         self.inner.store.mutate(|s| s.insert_channel(&c));
+        // We created it: set up its MLS group now.
+        self.prepare_e2ee(id);
         Ok(id)
     }
 
@@ -736,6 +831,7 @@ impl Client {
     pub async fn logout(&self) -> Result<()> {
         let r = self.inner.http.logout().await;
         self.disconnect();
+        self.inner.e2ee.shutdown();
         r
     }
 }
