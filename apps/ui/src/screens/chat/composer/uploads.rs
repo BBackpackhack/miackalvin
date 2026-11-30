@@ -61,8 +61,15 @@ impl Upload {
     }
 }
 
-/// Validate and start uploading `file` into the tray.
-pub fn start_upload(ctx: AppCtx, uploads: RwSignal<Vec<Upload>>, file: web_sys::File) {
+/// Validate and start uploading `file` into the tray. The chip's signals are
+/// created under `owner` (the composer): callers may run inside an effect
+/// whose own scope is disposed when it re-runs.
+pub fn start_upload(
+    ctx: AppCtx,
+    owner: &Owner,
+    uploads: RwSignal<Vec<Upload>>,
+    file: web_sys::File,
+) {
     let Some(client) = ctx.client() else { return };
     let max = ctx
         .peek(|s| s.instance().map(|i| i.max_upload_bytes))
@@ -97,8 +104,16 @@ pub fn start_upload(ctx: AppCtx, uploads: RwSignal<Vec<Upload>>, file: web_sys::
         .starts_with("image/")
         .then(|| crate::platform::object_url(file.unchecked_ref()))
         .flatten();
-    let progress = RwSignal::new(0.0f32);
-    let state = RwSignal::new(UploadState::Uploading);
+    let (progress, state, spoiler, caption, editing) = owner.with(|| {
+        (
+            RwSignal::new(0.0f32),
+            RwSignal::new(UploadState::Uploading),
+            // `SPOILER_` file names are spoilered by convention.
+            RwSignal::new(name.starts_with("SPOILER_")),
+            RwSignal::new(String::new()),
+            RwSignal::new(false),
+        )
+    });
     uploads.update(|u| {
         u.push(Upload {
             id,
@@ -107,10 +122,9 @@ pub fn start_upload(ctx: AppCtx, uploads: RwSignal<Vec<Upload>>, file: web_sys::
             preview,
             progress,
             state,
-            // `SPOILER_` file names are spoilered by convention.
-            spoiler: RwSignal::new(name.starts_with("SPOILER_")),
-            caption: RwSignal::new(String::new()),
-            editing: RwSignal::new(false),
+            spoiler,
+            caption,
+            editing,
         })
     });
     let data = upload_data(file.unchecked_ref());

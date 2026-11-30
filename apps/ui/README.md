@@ -44,7 +44,8 @@ injects an inline loader `<script>`; the `post_build` hook
 
 ```sh
 cargo test -p miackalvin-ui          # pure logic: grouping, dates, fuzzy matcher,
-                                     # mention parsing, theme engine, contrast, …
+                                     # mention parsing, theme engine, contrast,
+                                     # composer model / editing ops / emoji / polls, …
 cargo test -p miackalvin-client-core # store + real-server integration tests
 ```
 
@@ -61,6 +62,8 @@ so `cargo build/clippy --workspace` work without a wasm toolchain.
 | `src/screens/auth.rs` | Instance picker, login, register, TOTP / recovery code |
 | `src/screens/shell/` | Shell grid, guild rail (folders, badges), channel & DM sidebars (voice participants), user panel, member list, friends home, connection banner |
 | `src/screens/chat/` | Chat header, windowed message list, message rendering (replies, attachments, embeds, reactions, polls, stickers, system messages, pending/failed), composer (uploads, autocomplete, edit-last) |
+| `src/screens/chat/composer/` | Rich composer: `contenteditable` controller over the markdown source (`editor.rs` + `dom.rs`: live highlighting, mention/emoji chips, plain-text paste only, undo), selection toolbar, code-block language bar, autocomplete (`@` `#` `:` `/`), slash-command forms, upload tray (caption/spoiler), slow mode, poll creator, voice recorder + `VoiceMessagePlayer` |
+| `src/screens/pickers/` | Reusable `EmojiPicker` (`on_pick`), sticker and GIF pickers, the composer's tabbed expression popover, the reaction picker (`open_reaction_picker`), inline GIF messages |
 | `src/screens/modals/` | Overlay host, create/join/invite/leave guild, profile popout & modal, command palette, shortcuts, lightbox |
 | `src/screens/settings/` | Account, Profile editor (live preview), Privacy (sessions, 2FA + QR), Appearance (themes, editor, import/export), Accessibility, Voice, Notifications, Keybinds, Language |
 | `src/theme/` | Theme engine (`Appearance` → CSS vars), 8 built-in themes, colour/contrast maths |
@@ -69,7 +72,7 @@ so `cargo build/clippy --workspace` work without a wasm toolchain.
 | `src/voice/` | `VoiceEngine` trait + `VoiceCtl` facade (engine plugs in via `install_engine`) |
 | `src/logic/` | Pure helpers with unit tests |
 | `src/i18n/` | String tables + `t!` macro |
-| `styles/` | `tokens.css` (every themeable token), base, components, layout, chat, screens |
+| `styles/` | `tokens.css` (every themeable token), base, components, layout, chat, screens, composer |
 
 ## Adding a screen
 
@@ -98,3 +101,21 @@ instant first paint.
 Inter and JetBrains Mono (variable, Latin/Greek/Cyrillic subsets) are
 bundled in `assets/fonts` under the SIL Open Font License (see the
 `*-OFL.txt` files). No CDN is used.
+
+## Composer notes
+
+* The composer's source of truth is the markdown string (`<@id>`, `<#id>`,
+  `<:name:id>` …). `logic::composer::markdown::Doc` is an exact partition of
+  it into styled lines/spans, so rendering it and reading the DOM back is
+  lossless; all editing operations live in `logic::composer::edit` and are
+  unit-tested. The DOM is only ever built with `createElement`/`createTextNode`.
+* **GIFs are sent as a link**: the message content is `<https://instance/media/gif/…>`
+  (library GIF) or `<https://instance/gifs/proxy/…>` (provider result). The angle
+  brackets stop the server's unfurler from fetching our own media; clients render
+  such a message (same instance only) as an inline GIF that respects
+  `UserSettings.autoplay_gifs` and reduced motion. See `logic::composer::gif`.
+* Emoji recents / favourites / skin tone are stored in `UserSettings.extra`
+  (`emoji_recents`, `emoji_favorites`, `emoji_skin_tone`).
+* Voice messages upload as `UploadKind::VoiceMessage` (Ogg/Opus or WebM/Opus,
+  whatever `MediaRecorder` supports) with a 256-sample waveform on the
+  `AttachmentRef`.

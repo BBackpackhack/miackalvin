@@ -6,7 +6,7 @@ use crate::logic::composer::voice::{self, MAX_SECS, MIN_SECS, WAVEFORM_SAMPLES};
 use crate::screens::pickers::{XButton, XIcon, XIconName, upload_data};
 use crate::state::AppCtx;
 use crate::t;
-use leptos::leptos_dom::helpers::{IntervalHandle, set_interval_with_handle};
+use leptos::leptos_dom::helpers::{IntervalHandle, WindowListenerHandle, set_interval_with_handle};
 use leptos::prelude::*;
 use miackalvin_client_core::{Draft, UploadFile};
 use miackalvin_proto::models::Attachment;
@@ -48,6 +48,16 @@ struct Session {
 }
 
 impl Session {
+    /// Stop without keeping the data: detach the handlers first — the
+    /// recorder fires a last `dataavailable` after `stop()`, after this
+    /// session (and its closures) may be gone.
+    fn abort(mut self) {
+        self.recorder.set_ondataavailable(None);
+        self.recorder.set_onstop(None);
+        let _ = self.recorder.stop();
+        self.release();
+    }
+
     fn release(&mut self) {
         if let Some(t) = self.timer.take() {
             t.clear();
@@ -72,6 +82,11 @@ pub struct Recorder {
     pub live: RwSignal<Vec<u8>>,
     session: StoredValue<Option<Session>, LocalStorage>,
     down_at: StoredValue<f64>,
+    /// Released before the microphone was ready (then the recording latches).
+    released_early: StoredValue<bool>,
+    /// Window `pointerup` listener while the mic button is held (the button
+    /// itself is replaced by the recording bar, so it never sees the release).
+    hold: StoredValue<Option<WindowListenerHandle>>,
 }
 
 pub fn supported() -> bool {
@@ -89,6 +104,8 @@ impl Recorder {
             live: RwSignal::new(vec![]),
             session: StoredValue::new_local(None),
             down_at: StoredValue::new(0.0),
+            released_early: StoredValue::new(false),
+            hold: StoredValue::new(None),
         }
     }
 
@@ -197,18 +214,18 @@ impl Recorder {
         self.elapsed.set(0.0);
         self.live.set(vec![]);
         self.down_at.set_value(js_sys::Date::now());
+        self.released_early.set_value(false);
         let this = *self;
         leptos::task::spawn_local(async move {
             match this.open().await {
                 Ok(s) => {
                     if this.state.try_get_untracked() == Some(RecState::Starting) {
                         this.session.set_value(Some(s));
+                        let held = held && !this.released_early.try_get_value().unwrap_or(true);
                         let _ = this.state.try_set(RecState::Recording { held });
                     } else {
                         // Cancelled while the permission prompt was up.
-                        let mut s = s;
-                        let _ = s.recorder.stop();
-                        s.release();
+                        s.abort();
                     }
                 }
                 Err(e) => {
@@ -221,12 +238,30 @@ impl Recorder {
 
     /// Discard the recording.
     pub fn cancel(&self) {
-        if let Some(mut s) = self.session.try_update_value(Option::take).flatten() {
-            let _ = s.recorder.stop();
-            s.release();
+        if let Some(s) = self.session.try_update_value(Option::take).flatten() {
+            s.abort();
         }
         self.state.set(RecState::Idle);
         self.live.set(vec![]);
+    }
+
+    /// Mic button pressed: start recording and watch for the release.
+    pub fn press(&self, ctx: AppCtx, channel: ChannelId, reply: Option<MessageId>) {
+        if self.is_active() {
+            return;
+        }
+        self.start(ctx, true);
+        let this = *self;
+        let on_release = move || {
+            this.release_hold(ctx, channel, reply);
+            if let Some(h) = this.hold.try_update_value(Option::take).flatten() {
+                h.remove();
+            }
+        };
+        let h = window_event_listener(leptos::ev::pointerup, move |_| on_release());
+        if let Some(old) = self.hold.try_update_value(|v| v.replace(h)).flatten() {
+            old.remove();
+        }
     }
 
     /// Pointer released after holding: send if it was a real hold,
@@ -238,6 +273,7 @@ impl Recorder {
                 self.finish(ctx, channel, reply)
             }
             RecState::Recording { .. } => self.state.set(RecState::Recording { held: false }),
+            RecState::Starting => self.released_early.set_value(true),
             _ => {}
         }
     }
@@ -264,6 +300,8 @@ impl Recorder {
                 .set_onstop(Some(on_stop.as_ref().unchecked_ref()));
             let _ = s.recorder.stop();
             let _ = rx.await;
+            s.recorder.set_ondataavailable(None);
+            s.recorder.set_onstop(None);
             s.release();
             let _ = this.live.try_set(vec![]);
             if secs < MIN_SECS {

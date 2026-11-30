@@ -149,6 +149,8 @@ pub fn Composer(
     let now = RwSignal::new(js_sys::Date::now());
     let rec = Recorder::new();
     let file_input = NodeRef::<leptos::html::Input>::new();
+    // Owner for state created from effects / handlers (upload chips).
+    let owner = StoredValue::new(Owner::current().unwrap_or_default());
 
     let info = Memo::new(move |_| {
         ctx.store(
@@ -270,7 +272,7 @@ pub fn Composer(
         }
         if can_attach() {
             for f in files {
-                start_upload(ctx, uploads, f);
+                owner.with_value(|o| start_upload(ctx, o, uploads, f));
             }
         } else {
             ctx.toaster.warning(t!("composer.upload.not_allowed"), "");
@@ -634,7 +636,7 @@ pub fn Composer(
             return;
         }
         for f in files {
-            start_upload(ctx, uploads, f);
+            owner.with_value(|o| start_upload(ctx, o, uploads, f));
         }
     });
 
@@ -736,7 +738,7 @@ pub fn Composer(
                             if let Some(list) = input.files() {
                                 for i in 0..list.length() {
                                     if let Some(f) = list.get(i) {
-                                        start_upload(ctx, uploads, f);
+                                        owner.with_value(|o| start_upload(ctx, o, uploads, f));
                                     }
                                 }
                             }
@@ -805,10 +807,9 @@ pub fn Composer(
                             on:pointerdown=move |ev: web_sys::PointerEvent| {
                                 if ev.button() == 0 {
                                     ev.prevent_default();
-                                    rec.start(ctx, true);
+                                    rec.press(ctx, channel, reply_target_untracked(ctx, channel));
                                 }
                             }
-                            on:pointerup=move |_| rec.release_hold(ctx, channel, reply_target_untracked(ctx, channel))
                             on:click=move |ev: web_sys::MouseEvent| {
                                 // Keyboard activation (detail = 0): toggle a latched recording.
                                 if ev.detail() == 0 {
