@@ -1,0 +1,19 @@
+[package]
+name = "miackalvin-voice-api"
+description = "Engine-facing voice types and the VoiceEngine trait (native + wasm)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+miackalvin-proto.workspace = true
+serde.workspace = true
+futures-channel = "0.3"
+futures-core = "0.3"
+
+[dev-dependencies]
+serde_json.workspace = true
+uuid.workspace = true
