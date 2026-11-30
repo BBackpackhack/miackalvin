@@ -7,6 +7,8 @@ members = [
     "crates/client-core",
     "crates/sfu",
     "crates/voice-native",
+    "crates/voice-api",
+    "crates/voice-web",
     "server",
     "apps/ui",
 ]
@@ -40,6 +42,8 @@ miackalvin-crypto = { path = "crates/crypto" }
 miackalvin-client-core = { path = "crates/client-core" }
 miackalvin-sfu = { path = "crates/sfu" }
 miackalvin-voice-native = { path = "crates/voice-native" }
+miackalvin-voice-api = { path = "crates/voice-api" }
+miackalvin-voice-web = { path = "crates/voice-web" }
 miackalvin-ui = { path = "apps/ui" }
 
 # shared

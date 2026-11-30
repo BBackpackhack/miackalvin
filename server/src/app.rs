@@ -47,8 +47,11 @@ pub async fn build_state(config: Config, opts: &BuildOptions) -> anyhow::Result<
     let storage: Arc<dyn crate::media::Storage> =
         Arc::new(FsStorage::new(config.storage.path.clone())?);
     seed_instance(&db, &config).await?;
-    let voice: Arc<dyn crate::voice::VoiceService> =
-        Arc::new(crate::voice::basic::BasicVoice::new());
+    let voice: Arc<dyn crate::voice::VoiceService> = if config.voice.enabled {
+        Arc::new(crate::voice::sfu::SfuVoice::start(&config.voice)?)
+    } else {
+        Arc::new(crate::voice::basic::BasicVoice::new())
+    };
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .build()?;
