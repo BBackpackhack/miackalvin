@@ -5,6 +5,7 @@
 //! implementation layers WebRTC media on top.
 
 pub mod basic;
+pub mod sfu;
 
 use crate::state::AppState;
 use async_trait::async_trait;

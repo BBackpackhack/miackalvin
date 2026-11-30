@@ -21,6 +21,7 @@ path = "src/bin/admin.rs"
 
 [dependencies]
 miackalvin-proto = { workspace = true, features = ["msgpack"] }
+miackalvin-sfu.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rmp-serde.workspace = true
@@ -61,4 +62,6 @@ tokio-util.workspace = true
 
 [dev-dependencies]
 reqwest = { workspace = true, features = ["multipart"] }
+miackalvin-voice-api.workspace = true
+miackalvin-voice-native = { path = "../crates/voice-native", default-features = false }
 tokio-tungstenite = "0.26"
