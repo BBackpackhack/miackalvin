@@ -1,75 +1,43 @@
-//! Voice facade.
+//! Voice facade — the single place the UI talks to voice.
 //!
-//! The UI talks only to [`VoiceCtl`]; the media engine (`crates/voice-web`'s
-//! `WebVoiceEngine`, shared by web and desktop) plugs in behind the
-//! [`VoiceEngine`] trait via [`VoiceCtl::install_engine`]. Without an engine
-//! ([`NullEngine`]) joining still works at the signalling level: the gateway
-//! `UpdateVoiceState` is sent and participants show up from voice states,
-//! but no audio flows.
+//! [`VoiceCtl`] owns the media engine (`miackalvin_voice_web::WebVoiceEngine`,
+//! used by both the web client and the desktop webview) and implements the
+//! wiring contract of `miackalvin_voice_api`:
 //!
-//! Wiring contract (matches `voice-api`):
-//! * join: send `UpdateVoiceState{channel_id}`; on `VOICE_READY` call
-//!   [`VoiceEngine::join`] (from a user gesture where possible)
-//! * every gateway `VOICE_SIGNAL` → [`VoiceEngine::handle_signal`]; signals
-//!   the engine emits go back through the sink given to
-//!   [`VoiceEngine::set_signal_sink`] as `ClientMessage::VoiceSignal`
-//! * `SOUNDBOARD_PLAY` → [`VoiceEngine::play_clip`] with the media URL
+//! * join: `UpdateVoiceState{channel_id}` over the gateway; on `VOICE_READY`
+//!   → [`VoiceEngine::join`] with [`JoinOptions::from_ready`]
+//! * gateway `VOICE_SIGNAL` → [`VoiceEngine::handle_signal`]; engine
+//!   [`EngineEvent::Signal`]s → `ClientMessage::VoiceSignal`
+//! * `SOUNDBOARD_PLAY` → fetch `/media/{key}` → [`VoiceEngine::play_clip`]
+//! * mute / deafen / push-to-talk → engine + `UpdateVoiceState` flags
+//!
+//! Engine state (speaking users, remote tracks, connection state) is mirrored
+//! into signals so a voice/video UI can render it; [`VoiceCtl::engine`]
+//! exposes the engine for `remote_stream` / `local_stream`.
 
 use crate::state::AppCtx;
 use leptos::prelude::*;
 use miackalvin_proto::gateway::Event;
-use miackalvin_proto::models::{VoiceJoinInfo, VoiceSignal};
 use miackalvin_proto::*;
-use std::rc::Rc;
-
-pub trait VoiceEngine {
-    /// Human-readable engine name (diagnostics).
-    fn name(&self) -> &'static str;
-    /// Whether media actually flows (false for [`NullEngine`]).
-    fn has_media(&self) -> bool;
-    /// Where to send signalling messages produced by the engine.
-    fn set_signal_sink(&self, sink: Rc<dyn Fn(VoiceSignal)>);
-    fn join(&self, info: &VoiceJoinInfo, me: UserId);
-    fn leave(&self);
-    fn handle_signal(&self, signal: &VoiceSignal);
-    fn set_muted(&self, muted: bool);
-    fn set_deafened(&self, deafened: bool);
-    /// Push-to-talk key state (desktop global shortcut).
-    fn set_ptt(&self, pressed: bool);
-    /// Play a soundboard clip from a media URL.
-    fn play_clip(&self, url: &str, volume: f32);
-    /// Resume audio after the browser blocked autoplay.
-    fn resume_audio(&self) {}
-}
-
-/// No media: signalling-only placeholder.
-pub struct NullEngine;
-
-impl VoiceEngine for NullEngine {
-    fn name(&self) -> &'static str {
-        "none"
-    }
-    fn has_media(&self) -> bool {
-        false
-    }
-    fn set_signal_sink(&self, _sink: Rc<dyn Fn(VoiceSignal)>) {}
-    fn join(&self, _info: &VoiceJoinInfo, _me: UserId) {}
-    fn leave(&self) {}
-    fn handle_signal(&self, _signal: &VoiceSignal) {}
-    fn set_muted(&self, _muted: bool) {}
-    fn set_deafened(&self, _deafened: bool) {}
-    fn set_ptt(&self, _pressed: bool) {}
-    fn play_clip(&self, _url: &str, _volume: f32) {}
-}
+pub use miackalvin_voice_api::{
+    ConnectionState as MediaState, EngineEvent, JoinOptions, TrackKind, VoiceEngine,
+};
+use miackalvin_voice_web::WebVoiceEngine;
 
 #[derive(Clone, Copy)]
 pub struct VoiceCtl {
     pub muted: RwSignal<bool>,
     pub deafened: RwSignal<bool>,
-    /// Users the SFU reports as speaking.
+    /// Remote users the SFU reports as speaking.
     pub speaking: RwSignal<Vec<UserId>>,
+    /// Whether we are currently transmitting.
+    pub local_speaking: RwSignal<bool>,
+    /// Media engine present and able to do audio.
     pub has_media: RwSignal<bool>,
-    engine: StoredValue<Rc<dyn VoiceEngine>, LocalStorage>,
+    pub media_state: RwSignal<MediaState>,
+    /// Remote tracks available for rendering (`engine().remote_stream`).
+    pub remote_tracks: RwSignal<Vec<(UserId, TrackKind)>>,
+    engine: StoredValue<Option<WebVoiceEngine>, LocalStorage>,
     me: RwSignal<UserId>,
 }
 
@@ -85,34 +53,81 @@ impl VoiceCtl {
             muted: RwSignal::new(false),
             deafened: RwSignal::new(false),
             speaking: RwSignal::new(vec![]),
+            local_speaking: RwSignal::new(false),
             has_media: RwSignal::new(false),
-            engine: StoredValue::new_local(Rc::new(NullEngine)),
+            media_state: RwSignal::new(MediaState::Idle),
+            remote_tracks: RwSignal::new(vec![]),
+            engine: StoredValue::new_local(None),
             me: RwSignal::new(UserId::NIL),
         }
     }
 
-    /// Plug in a media engine.
-    pub fn install_engine(&self, ctx: AppCtx, engine: Rc<dyn VoiceEngine>) {
-        let sink: Rc<dyn Fn(VoiceSignal)> = Rc::new(move |s| {
-            if let Some(g) = ctx.client().and_then(|c| c.gateway()) {
-                g.voice_signal(s);
+    /// The media engine (for video elements / previews).
+    pub fn engine(&self) -> Option<WebVoiceEngine> {
+        self.engine.get_value()
+    }
+
+    /// Create the browser engine and pump its events (browser only).
+    pub fn install(&self, ctx: AppCtx) {
+        if !cfg!(target_arch = "wasm32") {
+            return;
+        }
+        let engine = WebVoiceEngine::new();
+        self.has_media.set(engine.capabilities().audio);
+        let events = engine.take_events();
+        self.engine.set_value(Some(engine));
+        let Some(mut events) = events else { return };
+        let this = *self;
+        leptos::task::spawn_local(async move {
+            use futures::StreamExt;
+            while let Some(ev) = events.next().await {
+                this.on_engine_event(&ctx, ev);
             }
         });
-        engine.set_signal_sink(sink);
-        self.has_media.set(engine.has_media());
-        self.engine.set_value(engine);
     }
 
-    fn with_engine(&self, f: impl FnOnce(&dyn VoiceEngine)) {
-        self.engine.with_value(|e| f(e.as_ref()));
+    fn on_engine_event(&self, ctx: &AppCtx, ev: EngineEvent) {
+        match ev {
+            EngineEvent::Signal(s) => {
+                if let Some(g) = ctx.client().and_then(|c| c.gateway()) {
+                    g.voice_signal(s);
+                }
+            }
+            EngineEvent::ConnectionState(s) => self.media_state.set(s),
+            EngineEvent::LocalSpeaking(b) => self.local_speaking.set(b),
+            EngineEvent::Speaking(users) => self.speaking.set(users),
+            EngineEvent::RemoteTrackAdded { user_id, kind } => self.remote_tracks.update(|t| {
+                if !t.contains(&(user_id, kind)) {
+                    t.push((user_id, kind));
+                }
+            }),
+            EngineEvent::RemoteTrackRemoved { user_id, kind } => self
+                .remote_tracks
+                .update(|t| t.retain(|x| *x != (user_id, kind))),
+            EngineEvent::Error(e) => ctx.toaster.error("Voice", e),
+            EngineEvent::LocalTrackStarted(_)
+            | EngineEvent::LocalTrackStopped(_)
+            | EngineEvent::Devices(_) => {}
+        }
     }
 
+    fn with_engine(&self, f: impl FnOnce(&WebVoiceEngine)) {
+        self.engine.with_value(|e| {
+            if let Some(e) = e {
+                f(e)
+            }
+        });
+    }
+
+    /// Join (or move to) a voice channel. Call from a user gesture so the
+    /// browser lets audio play.
     pub fn join(&self, ctx: &AppCtx, guild: Option<GuildId>, channel: ChannelId) {
+        self.with_engine(|e| e.resume_audio());
         if let Some(c) = ctx.client() {
             c.join_voice(
                 guild,
                 channel,
-                self.muted.get_untracked(),
+                self.muted.get_untracked() || self.deafened.get_untracked(),
                 self.deafened.get_untracked(),
             );
         }
@@ -124,6 +139,7 @@ impl VoiceCtl {
         }
         self.with_engine(|e| e.leave());
         self.speaking.set(vec![]);
+        self.remote_tracks.set(vec![]);
     }
 
     pub fn toggle_mute(&self, ctx: &AppCtx) {
@@ -131,17 +147,21 @@ impl VoiceCtl {
         // Unmuting while deafened also undeafens.
         if !m && self.deafened.get_untracked() {
             self.deafened.set(false);
-            self.with_engine(|e| e.set_deafened(false));
+            self.with_engine(|e| e.set_deaf(false));
         }
         self.muted.set(m);
-        self.with_engine(|e| e.set_muted(m));
+        self.with_engine(|e| e.set_mute(m));
         self.sync(ctx);
     }
 
     pub fn toggle_deaf(&self, ctx: &AppCtx) {
         let d = !self.deafened.get_untracked();
         self.deafened.set(d);
-        self.with_engine(|e| e.set_deafened(d));
+        let muted = self.muted.get_untracked();
+        self.with_engine(|e| {
+            e.set_deaf(d);
+            e.set_mute(d || muted);
+        });
         self.sync(ctx);
     }
 
@@ -159,23 +179,38 @@ impl VoiceCtl {
     }
 
     /// Route gateway events (called for every event by the client hook).
-    pub fn handle_event(&self, ev: &Event) {
+    /// `media_base` is the instance origin used for soundboard clips.
+    pub fn handle_event(&self, ev: &Event, media_base: &str) {
         match ev {
             Event::Ready(r) => self.me.set(r.user.profile.user.id),
             Event::VoiceReady(info) => {
-                let me = self.me.get_untracked();
-                self.with_engine(|e| e.join(info, me));
+                let opts = JoinOptions::from_ready(info, self.me.get_untracked());
+                self.with_engine(|e| e.join(opts));
             }
             Event::VoiceSignal(sig) => {
-                if let VoiceSignal::Speaking { users } = sig {
-                    self.speaking.set(users.clone());
-                }
+                let sig = sig.clone();
                 self.with_engine(|e| e.handle_signal(sig));
             }
+            Event::VoiceStateUpdate(v)
+                if v.user_id == self.me.get_untracked() && v.channel_id.is_none() =>
+            {
+                self.with_engine(|e| e.leave());
+                self.speaking.set(vec![]);
+                self.remote_tracks.set(vec![]);
+            }
             Event::SoundboardPlay { key, volume, .. } => {
-                let url = miackalvin_proto::routes::media_url("", key);
-                let v = *volume;
-                self.with_engine(|e| e.play_clip(&url, v));
+                let url = miackalvin_proto::routes::media_url(media_base, key);
+                let volume = *volume;
+                let engine = self.engine;
+                leptos::task::spawn_local(async move {
+                    if let Some(bytes) = crate::platform::fetch_bytes(&url).await {
+                        engine.with_value(|e| {
+                            if let Some(e) = e {
+                                e.play_clip(bytes, volume);
+                            }
+                        });
+                    }
+                });
             }
             _ => {}
         }

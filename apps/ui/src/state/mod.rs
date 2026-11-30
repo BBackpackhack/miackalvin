@@ -138,8 +138,9 @@ impl AppCtx {
                 .set_value(Some(c.store().subscribe(move |ch| sig.notify(ch))));
             let voice = self.voice;
             let toaster = self.toaster;
+            let media_base = c.http().base_url().to_string();
             self.hook.set_value(Some(c.on_event(move |ev| {
-                voice.handle_event(ev);
+                voice.handle_event(ev, &media_base);
                 if let miackalvin_proto::gateway::Event::Notice { message } = ev {
                     toaster.warning("Instance notice", message.clone());
                 }

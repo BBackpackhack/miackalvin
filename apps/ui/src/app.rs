@@ -240,6 +240,7 @@ pub fn App() -> impl IntoView {
     });
 
     ctx.badge_effect();
+    ctx.voice.install(ctx);
     install_shortcuts(ctx);
     install_desktop_bridge(ctx);
 

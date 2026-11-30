@@ -3904,6 +3904,8 @@ dependencies = [
  "leptos",
  "miackalvin-client-core",
  "miackalvin-proto",
+ "miackalvin-voice-api",
+ "miackalvin-voice-web",
  "qrcode",
  "serde",
  "serde_json",

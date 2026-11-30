@@ -212,6 +212,23 @@ pub fn revoke_object_url(url: &str) {
     let _ = web_sys::Url::revoke_object_url(url);
 }
 
+/// GET a URL and return its body (same-origin credentials).
+pub async fn fetch_bytes(url: &str) -> Option<Vec<u8>> {
+    let w = window()?;
+    let resp: web_sys::Response = wasm_bindgen_futures::JsFuture::from(w.fetch_with_str(url))
+        .await
+        .ok()?
+        .dyn_into()
+        .ok()?;
+    if !resp.ok() {
+        return None;
+    }
+    let buf = wasm_bindgen_futures::JsFuture::from(resp.array_buffer().ok()?)
+        .await
+        .ok()?;
+    Some(js_sys::Uint8Array::new(&buf).to_vec())
+}
+
 /// Current local time as a naive datetime.
 pub fn local_now() -> chrono::NaiveDateTime {
     crate::logic::dates::local(miackalvin_client_core::platform::now())
