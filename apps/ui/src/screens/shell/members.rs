@@ -103,6 +103,8 @@ fn MemberRow(guild: GuildId, user: UserId, offline: bool) -> impl IntoView {
                             .unwrap_or((ev.client_x() as f64, ev.client_y() as f64));
                         ctx.ui.popout.set(Some(Popout { user, guild: Some(guild), x, y }));
                     }
+                    // community: user context menu (profile, friend, block, copy, report)
+                    on:contextmenu=move |ev| crate::screens::community::social::open_user_menu(ctx, user, Some(guild), &ev)
                 >
                     <Avatar name=name.clone() src=avatar.and_then(|k| media(&k)) size=32 status=Some(status()) hue=hue_of(&user.0)/>
                     <div class="grow" style="min-width:0">

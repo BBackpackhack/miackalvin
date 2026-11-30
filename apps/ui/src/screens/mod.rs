@@ -4,6 +4,8 @@
 
 pub mod auth;
 pub mod chat;
+// community & navigation features (search, threads, forums, events, …)
+pub mod community;
 pub mod modals;
 pub mod settings;
 pub mod shell;

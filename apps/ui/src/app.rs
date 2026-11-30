@@ -243,6 +243,8 @@ pub fn App() -> impl IntoView {
     ctx.voice.install(ctx);
     install_shortcuts(ctx);
     install_desktop_bridge(ctx);
+    // community: state, navigation effects, links in the address bar
+    crate::screens::community::install(ctx);
 
     // Coarse clock: typing expiry, relative times.
     let tick = set_interval_with_handle(

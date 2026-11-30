@@ -137,6 +137,13 @@ fn render_token(t: Token, ctx: Option<AppCtx>) -> AnyView {
                         target="_blank"
                         rel="noopener noreferrer nofollow"
                         on:click=move |ev: web_sys::MouseEvent| {
+                            // community: links to this instance (messages, channels, invites) open in-app
+                            if let Some(c) = ctx
+                                && crate::screens::community::nav::open_internal_link(c, &open)
+                            {
+                                ev.prevent_default();
+                                return;
+                            }
                             if crate::platform::is_desktop() {
                                 ev.prevent_default();
                                 crate::platform::open_external(&open);

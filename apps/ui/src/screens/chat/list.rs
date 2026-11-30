@@ -39,6 +39,9 @@ fn fingerprint(m: &miackalvin_proto::models::Message, extra: u64) -> u64 {
     }
     m.embeds.len().hash(&mut h);
     m.attachments.len().hash(&mut h);
+    // community: re-render when a thread is attached or the message is published
+    m.thread_id.hash(&mut h);
+    m.flags.bits().hash(&mut h);
     extra.hash(&mut h);
     h.finish()
 }
