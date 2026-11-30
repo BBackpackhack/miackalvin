@@ -216,6 +216,19 @@ pub async fn load_invite(state: &AppState, code: &str) -> ApiResult<Option<Invit
             .bind(code.to_lowercase())
             .fetch_optional(&state.db)
             .await?;
+    // A discoverable guild can be joined by its id (Discovery page), like a vanity code.
+    let g = match g {
+        Some(g) => Some(g),
+        None => match code.parse::<GuildId>() {
+            Ok(id) => {
+                sqlx::query_as("SELECT id, created_at FROM guilds WHERE id = $1 AND discoverable")
+                    .bind(id.0)
+                    .fetch_optional(&state.db)
+                    .await?
+            }
+            Err(_) => None,
+        },
+    };
     match g {
         Some((g, created_at)) => Ok(Some(Invite {
             code: code.to_lowercase(),

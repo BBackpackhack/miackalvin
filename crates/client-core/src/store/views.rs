@@ -225,6 +225,10 @@ impl Store {
         if c.kind.is_thread() && p.contains(Permissions::SEND_MESSAGES_IN_THREADS) {
             p |= Permissions::SEND_MESSAGES;
         }
+        // Members who haven't completed onboarding are read-only (mirrors the server).
+        if g.me.pending && !p.contains(Permissions::ADMINISTRATOR) {
+            p &= Permissions::VIEW_CHANNEL | Permissions::READ_MESSAGE_HISTORY;
+        }
         p
     }
 

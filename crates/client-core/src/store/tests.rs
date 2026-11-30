@@ -730,3 +730,18 @@ fn versions_only_bump_touched_slices() {
     }
     assert!(f.store.last_pin_at(f.general).is_some());
 }
+
+#[test]
+fn pending_members_are_read_only() {
+    let mut f = fixture();
+    let mut me = member(&f.me, f.guild, vec![]);
+    me.pending = true;
+    f.store.apply(&Event::MemberUpdate(me.clone()));
+    assert!(f.store.can_view(f.general));
+    assert!(f.store.can(f.general, Permissions::READ_MESSAGE_HISTORY));
+    assert!(!f.store.can_send(f.general), "pending members can't send");
+    assert!(!f.store.can(f.general, Permissions::ADD_REACTIONS));
+    me.pending = false;
+    f.store.apply(&Event::MemberUpdate(me));
+    assert!(f.store.can_send(f.general));
+}

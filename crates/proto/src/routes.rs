@@ -195,7 +195,8 @@ pub const GUILD_REPORTS: &str = "/guilds/{guild_id}/reports";
 pub const GUILD_PREVIEW: &str = "/guilds/{guild_id}/preview";
 
 // ── invites ────────────────────────────────────────────────────────────────
-/// GET → `Invite` (public); POST → `GuildFull` (join); DELETE → 204
+/// GET → `Invite` (public); POST → `GuildFull` (join); DELETE → 204.
+/// `code` may also be a vanity code, or the id of a discoverable guild.
 pub const INVITE: &str = "/invites/{code}";
 
 // ── channels ───────────────────────────────────────────────────────────────
