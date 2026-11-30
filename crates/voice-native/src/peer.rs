@@ -543,10 +543,10 @@ impl Peer {
     /// Ask the SFU for a keyframe on a received video track.
     pub fn request_keyframe(&mut self, mid: &str) {
         let mid = Mid::from(mid);
-        if let Some(mut w) = self.rtc.writer(mid) {
-            if w.is_request_keyframe_possible(KeyframeRequestKind::Pli) {
-                let _ = w.request_keyframe(None, KeyframeRequestKind::Pli);
-            }
+        if let Some(mut w) = self.rtc.writer(mid)
+            && w.is_request_keyframe_possible(KeyframeRequestKind::Pli)
+        {
+            let _ = w.request_keyframe(None, KeyframeRequestKind::Pli);
         }
         self.drain();
     }

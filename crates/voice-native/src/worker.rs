@@ -406,11 +406,11 @@ impl Worker {
         match e {
             PeerEvent::Signal(sig) => self.emit(EngineEvent::Signal(sig)),
             PeerEvent::State(st) => {
-                if let Some(s) = self.session.as_mut() {
-                    if s.reported_state != st {
-                        s.reported_state = st;
-                        self.emit(EngineEvent::ConnectionState(st));
-                    }
+                if let Some(s) = self.session.as_mut()
+                    && s.reported_state != st
+                {
+                    s.reported_state = st;
+                    self.emit(EngineEvent::ConnectionState(st));
                 }
             }
             PeerEvent::Audio(f) => {
@@ -455,10 +455,10 @@ impl Worker {
                 for c in changes {
                     match c {
                         TrackChange::Added(t) => {
-                            if let Some(s) = self.session.as_mut() {
-                                if let Some(r) = s.remotes.get_mut(&t.mid) {
-                                    r.user = Some(t.user_id);
-                                }
+                            if let Some(s) = self.session.as_mut()
+                                && let Some(r) = s.remotes.get_mut(&t.mid)
+                            {
+                                r.user = Some(t.user_id);
                             }
                             self.emit(EngineEvent::RemoteTrackAdded {
                                 user_id: t.user_id,
@@ -466,10 +466,10 @@ impl Worker {
                             });
                         }
                         TrackChange::Removed(t) => {
-                            if let Some(s) = self.session.as_mut() {
-                                if is_audio(t.kind) {
-                                    s.remotes.remove(&t.mid);
-                                }
+                            if let Some(s) = self.session.as_mut()
+                                && is_audio(t.kind)
+                            {
+                                s.remotes.remove(&t.mid);
                             }
                             self.emit(EngineEvent::RemoteTrackRemoved {
                                 user_id: t.user_id,
@@ -508,16 +508,17 @@ impl Worker {
                 .events
                 .unbounded_send(EngineEvent::LocalSpeaking(transmit));
         }
-        if transmit && s.peer.is_connected() {
-            if let Some(enc) = self.encoder.as_mut() {
-                let mut out = [0u8; 1500];
-                match enc.encode_float(&frame, &mut out) {
-                    Ok(n) => {
-                        s.peer
-                            .send_audio(&out[..n], s.rtp_time, level, !s.was_transmitting);
-                    }
-                    Err(e) => tracing::debug!(?e, "opus encode failed"),
+        if transmit
+            && s.peer.is_connected()
+            && let Some(enc) = self.encoder.as_mut()
+        {
+            let mut out = [0u8; 1500];
+            match enc.encode_float(&frame, &mut out) {
+                Ok(n) => {
+                    s.peer
+                        .send_audio(&out[..n], s.rtp_time, level, !s.was_transmitting);
                 }
+                Err(e) => tracing::debug!(?e, "opus encode failed"),
             }
         }
         s.was_transmitting = transmit;
@@ -533,7 +534,7 @@ impl Worker {
         let mut decoded = vec![0f32; 5760];
         for r in s.remotes.values_mut() {
             while r.fifo.len() < FRAME_SAMPLES {
-                match r.jitter.next() {
+                match r.jitter.pop() {
                     Next::Packet(p) => match r.decoder.decode_float(&p, &mut decoded, false) {
                         Ok(n) => {
                             r.fifo.extend(&decoded[..n]);

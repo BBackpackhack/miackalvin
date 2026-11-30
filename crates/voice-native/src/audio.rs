@@ -316,7 +316,7 @@ mod tests {
 
     #[test]
     fn resampling() {
-        let input: Vec<f32> = (0..441).map(|i| (i as f32 / 441.0)).collect();
+        let input: Vec<f32> = (0..441).map(|i| i as f32 / 441.0).collect();
         let out = resample_to_48k(&input, 44_100);
         assert!((out.len() as i64 - 480).abs() <= 1, "{}", out.len());
         // streaming equals one-shot (roughly)

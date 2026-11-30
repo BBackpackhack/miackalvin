@@ -65,11 +65,12 @@ impl JitterBuffer {
     }
 
     pub fn push(&mut self, ts: u64, data: Vec<u8>) {
-        if let Some(next) = self.next_ts {
-            if self.playing && ts < next {
-                self.late += 1;
-                return;
-            }
+        if let Some(next) = self.next_ts
+            && self.playing
+            && ts < next
+        {
+            self.late += 1;
+            return;
         }
         self.received += 1;
         self.packets.insert(ts, data);
@@ -82,14 +83,14 @@ impl JitterBuffer {
         }
     }
 
-    /// Advance after decoding `samples` from the packet returned by [`Self::next`].
+    /// Advance after decoding `samples` from the packet returned by [`Self::pop`].
     pub fn advance(&mut self, samples: u64) {
         if let Some(t) = self.next_ts.as_mut() {
             *t += samples.max(1);
         }
     }
 
-    pub fn next(&mut self) -> Next {
+    pub fn pop(&mut self) -> Next {
         if !self.playing {
             if self.packets.len() < self.target {
                 return Next::Empty;
@@ -153,14 +154,14 @@ mod tests {
     fn buffers_then_plays_in_order() {
         let mut jb = JitterBuffer::new(2);
         jb.push(960, pkt(2));
-        assert_eq!(jb.next(), Next::Empty);
+        assert_eq!(jb.pop(), Next::Empty);
         jb.push(0, pkt(1));
-        assert_eq!(jb.next(), Next::Packet(pkt(1)));
+        assert_eq!(jb.pop(), Next::Packet(pkt(1)));
         jb.advance(960);
-        assert_eq!(jb.next(), Next::Packet(pkt(2)));
+        assert_eq!(jb.pop(), Next::Packet(pkt(2)));
         jb.advance(960);
         // underrun → stops
-        assert_eq!(jb.next(), Next::Empty);
+        assert_eq!(jb.pop(), Next::Empty);
         assert!(!jb.is_playing());
     }
 
@@ -169,10 +170,10 @@ mod tests {
         let mut jb = JitterBuffer::new(1);
         jb.push(0, pkt(0));
         jb.push(2 * 960, pkt(2));
-        assert_eq!(jb.next(), Next::Packet(pkt(0)));
+        assert_eq!(jb.pop(), Next::Packet(pkt(0)));
         jb.advance(960);
-        assert_eq!(jb.next(), Next::Lost);
-        assert_eq!(jb.next(), Next::Packet(pkt(2)));
+        assert_eq!(jb.pop(), Next::Lost);
+        assert_eq!(jb.pop(), Next::Packet(pkt(2)));
         jb.advance(960);
         assert_eq!(jb.lost, 1);
         // late packet is dropped
@@ -180,7 +181,7 @@ mod tests {
         assert_eq!(jb.late, 1);
         // long silence gap (sender stopped transmitting) → jump
         jb.push(100 * 960, pkt(100));
-        assert_eq!(jb.next(), Next::Packet(pkt(100)));
+        assert_eq!(jb.pop(), Next::Packet(pkt(100)));
     }
 
     #[test]
@@ -190,7 +191,7 @@ mod tests {
             jb.push(i * 960, pkt(i as u8));
         }
         assert!(jb.len() <= 12);
-        match jb.next() {
+        match jb.pop() {
             Next::Packet(p) => assert!(p[0] >= 28),
             other => panic!("{other:?}"),
         }

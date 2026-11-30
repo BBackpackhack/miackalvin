@@ -52,10 +52,10 @@ fn find_device(input: bool, wanted: Option<&str>) -> Result<cpal::Device, AudioE
         };
         return d.ok_or_else(|| AudioError::NoDevice("default".into()));
     };
-    if let Ok(id) = wanted.parse::<cpal::DeviceId>() {
-        if let Some(d) = host.device_by_id(&id) {
-            return Ok(d);
-        }
+    if let Ok(id) = wanted.parse::<cpal::DeviceId>()
+        && let Some(d) = host.device_by_id(&id)
+    {
+        return Ok(d);
     }
     let mut devices = if input {
         host.input_devices()

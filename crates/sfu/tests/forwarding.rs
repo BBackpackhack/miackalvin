@@ -1,6 +1,8 @@
 //! SFU end-to-end tests over real UDP on loopback, using the native str0m
 //! client peer from `miackalvin-voice-native` with synthetic payloads.
 
+#![allow(clippy::unwrap_used)]
+
 use miackalvin_proto::models::{TrackKind, VideoQuality, VoiceSignal};
 use miackalvin_proto::{ChannelId, UserId};
 use miackalvin_sfu::{ParticipantId, Publish, Sfu, SfuConfig, SfuEvent};
@@ -39,7 +41,7 @@ struct Client {
 
 /// A synthetic VP8 frame: keyframes carry a valid key-frame header.
 fn vp8_frame(n: u64) -> Vec<u8> {
-    let key = n % 10 == 0;
+    let key = n.is_multiple_of(10);
     // frame tag: P bit (0 = key), version 0, show_frame, first partition size 10
     let tag: u32 = (u32::from(!key)) | (1 << 4) | (10 << 5);
     let mut v = vec![tag as u8, (tag >> 8) as u8, (tag >> 16) as u8];
@@ -150,10 +152,10 @@ impl World {
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
             while let Ok(ev) = self.events.try_recv() {
-                if let SfuEvent::Signal { to, signal } = ev {
-                    if let Some(c) = self.clients.iter().find(|c| c.id == to) {
-                        let _ = c.tx.send(Cmd::Signal(signal));
-                    }
+                if let SfuEvent::Signal { to, signal } = ev
+                    && let Some(c) = self.clients.iter().find(|c| c.id == to)
+                {
+                    let _ = c.tx.send(Cmd::Signal(signal));
                 }
             }
             let mut outgoing = vec![];

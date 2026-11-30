@@ -334,15 +334,15 @@ impl Engine {
             }
             Command::SetPublish(id, publish, r) => {
                 let res = self.key(&id).map(|k| {
-                    if let Some(p) = self.parts.get_mut(&k) {
-                        if p.publish != publish {
-                            p.publish = publish;
-                            if !publish.audio {
-                                p.last_loud = None;
-                            }
-                            let room = p.room;
-                            self.dirty_rooms.insert(room);
+                    if let Some(p) = self.parts.get_mut(&k)
+                        && p.publish != publish
+                    {
+                        p.publish = publish;
+                        if !publish.audio {
+                            p.last_loud = None;
                         }
+                        let room = p.room;
+                        self.dirty_rooms.insert(room);
                     }
                 });
                 let _ = r.send(res);
@@ -612,16 +612,15 @@ impl Engine {
             if mid.is_empty() || mid.len() > 16 {
                 continue;
             }
-            if let Some(t) = p.ins.iter_mut().find(|t| *t.mid == *mid) {
-                if t.kind != kind
-                    && policy::kind_matches_media(kind, t.media_kind == MediaKind::Audio)
-                {
-                    // New identity so subscribers re-evaluate (camera ↔ screen).
-                    t.kind = kind;
-                    t.id = *next_track;
-                    *next_track += 1;
-                    t.layers.clear();
-                }
+            if let Some(t) = p.ins.iter_mut().find(|t| *t.mid == *mid)
+                && t.kind != kind
+                && policy::kind_matches_media(kind, t.media_kind == MediaKind::Audio)
+            {
+                // New identity so subscribers re-evaluate (camera ↔ screen).
+                t.kind = kind;
+                t.id = *next_track;
+                *next_track += 1;
+                t.layers.clear();
             }
             p.declared.insert(mid, kind);
         }
@@ -663,10 +662,10 @@ impl Engine {
             return;
         };
         self.by_addr.insert(source, key);
-        if let Some(rtc) = self.parts.get_mut(&key).and_then(|p| p.rtc.as_mut()) {
-            if let Err(e) = rtc.handle_input(input) {
-                tracing::debug!(?e, %source, "rtc rejected input");
-            }
+        if let Some(rtc) = self.parts.get_mut(&key).and_then(|p| p.rtc.as_mut())
+            && let Err(e) = rtc.handle_input(input)
+        {
+            tracing::debug!(?e, %source, "rtc rejected input");
         }
         self.drain(key);
         self.process_queue(now);
@@ -681,10 +680,10 @@ impl Engine {
             .map(|(k, _)| *k)
             .collect();
         for k in due {
-            if let Some(rtc) = self.parts.get_mut(&k).and_then(|p| p.rtc.as_mut()) {
-                if let Err(e) = rtc.handle_input(Input::Timeout(now)) {
-                    tracing::debug!(?e, "rtc timeout handling failed");
-                }
+            if let Some(rtc) = self.parts.get_mut(&k).and_then(|p| p.rtc.as_mut())
+                && let Err(e) = rtc.handle_input(Input::Timeout(now))
+            {
+                tracing::debug!(?e, "rtc timeout handling failed");
             }
             self.drain(k);
         }
@@ -932,10 +931,8 @@ impl Engine {
             }
             self.drain(k);
         }
-        if published {
-            if let Some(src) = self.parts.get_mut(&src_key) {
-                src.frames_published += 1;
-            }
+        if published && let Some(src) = self.parts.get_mut(&src_key) {
+            src.frames_published += 1;
         }
         self.request_keyframes(src_key, track, keyframes, now);
     }

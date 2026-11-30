@@ -1,5 +1,6 @@
 //! Voice media end-to-end: gateway signalling + the str0m SFU + native
 //! engines with in-memory audio, over real UDP on loopback.
+#![allow(clippy::unwrap_used)]
 mod common;
 
 use common::*;
@@ -412,7 +413,7 @@ async fn connect_permission_is_enforced() {
 
 /// A synthetic VP8 frame; every 10th is a keyframe.
 fn vp8_frame(n: u64) -> Vec<u8> {
-    let key = n % 10 == 0;
+    let key = n.is_multiple_of(10);
     let tag: u32 = u32::from(!key) | (1 << 4) | (10 << 5);
     let mut v = vec![tag as u8, (tag >> 8) as u8, (tag >> 16) as u8];
     if key {
