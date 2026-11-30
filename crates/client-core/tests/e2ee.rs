@@ -225,6 +225,16 @@ async fn dm_messages_round_trip_and_server_sees_only_ciphertext() {
         assert_eq!(dev.fingerprint.split(' ').count(), 8);
     }
     let ch = dm(&alice, &bob).await;
+    // Bob's device acknowledged the welcome it joined with: nothing pending.
+    until("bob's welcome is acknowledged", || async {
+        bob.client
+            .http()
+            .welcomes(&WelcomesQuery::default())
+            .await
+            .unwrap()
+            .is_empty()
+    })
+    .await;
 
     let m1 = alice.send(ch, "hello bob 🔐").await;
     assert_eq!(m1.content, "", "server copy has no plaintext");

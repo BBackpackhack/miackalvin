@@ -57,7 +57,7 @@ use miackalvin_proto::models::{
 };
 use miackalvin_proto::rest::{
     AttachmentRef, ClaimKeyPackagesRequest, ClaimedKeyPackage, MembersQuery, MlsQuery,
-    PostMlsRequest, UpdateDeviceRequest, UploadKind,
+    PostMlsRequest, UpdateDeviceRequest, UploadKind, WelcomesQuery,
 };
 use miackalvin_proto::{AttachmentId, ChannelId, DeviceId, GuildId, MessageId, UserId};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -69,6 +69,10 @@ use std::time::Duration;
 const BACKUP_HISTORY_BUDGET: usize = 560 * 1024;
 const MLS_PAGE: u32 = 200;
 const WELCOME_THROTTLE_MS: f64 = 1_500.0;
+/// Welcomes fetched per page / at most per pass (processed ones are acked,
+/// so the backlog only grows while a device is offline).
+const WELCOME_PAGE: u32 = 200;
+const WELCOME_MAX: usize = 5_000;
 /// Retries for a device without key packages before giving up on it.
 const KP_ATTEMPTS: u32 = 6;
 
@@ -907,7 +911,7 @@ impl E2eeManager {
             return Ok(vec![]);
         }
         st.last_welcome_fetch = now;
-        let welcomes = self.http()?.welcomes().await?;
+        let welcomes = self.fetch_welcomes().await?;
         let mut joined = Vec::new();
         let mut acks = Vec::new();
         for env in welcomes {
@@ -941,9 +945,37 @@ impl E2eeManager {
         Ok(joined)
     }
 
+    /// Every welcome pending for this device, following the server's
+    /// `(channel, seq)` paging.
+    async fn fetch_welcomes(&self) -> Result<Vec<MlsEnvelope>> {
+        let http = self.http()?;
+        let mut out: Vec<MlsEnvelope> = Vec::new();
+        let mut q = WelcomesQuery {
+            limit: Some(WELCOME_PAGE),
+            ..Default::default()
+        };
+        loop {
+            let page = http.welcomes(&q).await?;
+            let full = page.len() >= WELCOME_PAGE as usize;
+            let next = page.last().and_then(|last| {
+                channel_from_group_id(last.group_id.as_slice())
+                    .ok()
+                    .map(|c| (c, last.seq))
+            });
+            out.extend(page);
+            match next {
+                Some((c, seq)) if full && out.len() < WELCOME_MAX => {
+                    q.after_channel = Some(c);
+                    q.after_seq = Some(seq);
+                }
+                _ => return Ok(out),
+            }
+        }
+    }
+
     /// Best effort: tell the server this device has processed (and
-    /// persisted) these welcomes so it can drop them. Servers without the
-    /// route answer 404/405, which is ignored.
+    /// persisted) these welcomes so it can drop them. A 404 (already acked,
+    /// or an older server without the route) is ignored.
     fn ack_welcomes(&self, acks: Vec<(ChannelId, u64)>) {
         if acks.is_empty() {
             return;

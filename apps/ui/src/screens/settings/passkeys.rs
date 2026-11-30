@@ -6,23 +6,25 @@ use crate::logic::{dates, webauthn as wa};
 use crate::state::use_app;
 use crate::t;
 use leptos::prelude::*;
-use miackalvin_client_core::PasskeyInfo;
 use miackalvin_client_core::store::Slices;
-use miackalvin_proto::rest::{PasswordConfirm, WebauthnFinishRequest};
+use miackalvin_proto::rest::{
+    PasskeyInfo, PasswordConfirm, UpdatePasskeyRequest, WebauthnFinishRequest,
+};
+use uuid::Uuid;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Mode {
     Idle,
     /// Naming a new passkey before the browser prompt.
     Adding,
-    Renaming(String),
-    Removing(String),
+    Renaming(Uuid),
+    Removing(Uuid),
 }
 
 /// The passkey list could not be loaded.
 #[derive(Clone, Debug, PartialEq)]
 enum ListError {
-    /// The server has no passkey management routes (yet).
+    /// An older server without the passkey management routes.
     Unsupported,
     Failed(String),
 }
@@ -45,7 +47,7 @@ pub fn Passkeys() -> impl IntoView {
         let Some(c) = ctx.client() else { return };
         leptos::task::spawn_local(async move {
             let r = c.http().passkeys().await.map_err(|e| {
-                // Older servers: 404/405, or the SPA fallback page (not JSON).
+                // Older servers: 404/405, or their SPA fallback page (not JSON).
                 if matches!(e.status(), Some(404 | 405))
                     || matches!(e, miackalvin_client_core::ClientError::Decode(_))
                 {
@@ -122,7 +124,7 @@ pub fn Passkeys() -> impl IntoView {
             }
         });
     };
-    let rename = move |id: String| {
+    let rename = move |id: Uuid| {
         let Some(c) = ctx.client() else { return };
         let label = name.get_untracked().trim().to_string();
         if label.is_empty() || busy.get_untracked() {
@@ -130,13 +132,17 @@ pub fn Passkeys() -> impl IntoView {
         }
         busy.set(true);
         leptos::task::spawn_local(async move {
-            match c.http().rename_passkey(&id, &label).await {
-                Ok(()) => {
+            match c
+                .http()
+                .rename_passkey(id, &UpdatePasskeyRequest { name: label })
+                .await
+            {
+                Ok(updated) => {
                     list.update(|l| {
                         if let Some(Ok(l)) = l
                             && let Some(p) = l.iter_mut().find(|p| p.id == id)
                         {
-                            p.name = label;
+                            *p = updated;
                         }
                     });
                     set_mode(Mode::Idle);
@@ -147,7 +153,7 @@ pub fn Passkeys() -> impl IntoView {
             busy.set(false);
         });
     };
-    let remove = move |id: String| {
+    let remove = move |id: Uuid| {
         let Some(c) = ctx.client() else { return };
         if busy.get_untracked() {
             return;
@@ -157,7 +163,7 @@ pub fn Passkeys() -> impl IntoView {
         };
         busy.set(true);
         leptos::task::spawn_local(async move {
-            match c.http().delete_passkey(&id, &req).await {
+            match c.http().delete_passkey(id, &req).await {
                 Ok(()) => {
                     list.update(|l| {
                         if let Some(Ok(l)) = l {
@@ -188,26 +194,25 @@ pub fn Passkeys() -> impl IntoView {
             None => t!("privacy.passkeys.never_used").to_string(),
         };
         let meta = format!("{added} · {used}");
-        let (id1, id2, id3, id4) = (p.id.clone(), p.id.clone(), p.id.clone(), p.id.clone());
+        let id = p.id;
         let (n1, n2) = (p.name.clone(), p.name.clone());
-        let renaming = move || mode.get() == Mode::Renaming(id1.clone());
-        let removing = move || mode.get() == Mode::Removing(id2.clone());
+        let renaming = move || mode.get() == Mode::Renaming(id);
+        let removing = move || mode.get() == Mode::Removing(id);
         view! {
             <div class="passkey-item">
                 <div class="session-row passkey-row">
                     <span class="dev-icon"><Icon name=IconName::Key/></span>
                     <div class="grow passkey-main">
                         <Show
-                            when=renaming.clone()
+                            when=renaming
                             fallback=move || view! {
                                 <div class="passkey-name ellipsis">{n1.clone()}</div>
                                 <div class="faint passkey-meta">{meta.clone()}</div>
                             }
                         >
                             {
-                                let id = id3.clone();
                                 view! {
-                                    <form class="row passkey-rename" on:submit=move |ev| { ev.prevent_default(); rename(id.clone()); }>
+                                    <form class="row passkey-rename" on:submit=move |ev| { ev.prevent_default(); rename(id); }>
                                         <Input value=name class="grow" maxlength=64usize autofocus=true/>
                                         <Button submit=true size=Size::Sm loading=busy>{t!("common.save")}</Button>
                                         <Button size=Size::Sm variant=Variant::Ghost on_click=move |_| set_mode(Mode::Idle)>{t!("common.cancel")}</Button>
@@ -218,22 +223,21 @@ pub fn Passkeys() -> impl IntoView {
                     </div>
                     <Show when=move || mode.get() == Mode::Idle>
                         {
-                            let (a, b, nm) = (id4.clone(), id4.clone(), n2.clone());
+                            let nm = n2.clone();
                             view! {
                                 <div class="row passkey-actions">
-                                    <Button size=Size::Sm variant=Variant::Ghost on_click=move |_| { name.set(nm.clone()); set_mode(Mode::Renaming(a.clone())); }>{t!("privacy.passkeys.rename")}</Button>
-                                    <Button size=Size::Sm variant=Variant::DangerGhost on_click=move |_| set_mode(Mode::Removing(b.clone()))>{t!("privacy.passkeys.remove")}</Button>
+                                    <Button size=Size::Sm variant=Variant::Ghost on_click=move |_| { name.set(nm.clone()); set_mode(Mode::Renaming(id)); }>{t!("privacy.passkeys.rename")}</Button>
+                                    <Button size=Size::Sm variant=Variant::DangerGhost on_click=move |_| set_mode(Mode::Removing(id))>{t!("privacy.passkeys.remove")}</Button>
                                 </div>
                             }
                         }
                     </Show>
                 </div>
-                <Show when=removing.clone()>
+                <Show when=removing>
                     {
-                        let id = p.id.clone();
                         let label = p.name.clone();
                         view! {
-                            <form class="col passkey-confirm" on:submit=move |ev| { ev.prevent_default(); remove(id.clone()); }>
+                            <form class="col passkey-confirm" on:submit=move |ev| { ev.prevent_default(); remove(id); }>
                                 <p class="muted">{t!("privacy.passkeys.remove_confirm", name = label.clone())}</p>
                                 <Input value=password label=t!("auth.password") kind="password" autocomplete="current-password" autofocus=true/>
                                 <div class="row">

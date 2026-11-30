@@ -30,6 +30,6 @@ pub mod tauri;
 pub use client::{Client, ClientConfig, Draft, HookGuard, PAGE_SIZE, new_nonce};
 pub use error::{ClientError, Result};
 pub use gateway::{ConnectionState, GatewayHandle, GatewayStats};
-pub use http::{Credentials, Http, PasskeyInfo, UploadData, UploadFile, normalize_base_url};
+pub use http::{Credentials, Http, UploadData, UploadFile, normalize_base_url};
 pub use miackalvin_proto as proto;
 pub use store::{Changes, SharedStore, Slices, Store};

@@ -439,7 +439,20 @@ fn EmbedView(embed: Embed) -> impl IntoView {
             {embed.site_name.clone().map(|s| view! { <div class="embed-site">{s}</div> })}
             {embed.author.clone().map(|a| view! { <div class="embed-author">{a.name}</div> })}
             {embed.title.clone().map(|t| match link.clone() {
-                Some(u) => view! { <a class="embed-title" href=u target="_blank" rel="noopener noreferrer nofollow">{t}</a> }.into_any(),
+                Some(u) => {
+                    let open = u.clone();
+                    view! {
+                        <a class="embed-title" href=u target="_blank" rel="noopener noreferrer nofollow"
+                            on:click=move |ev: web_sys::MouseEvent| {
+                                // Desktop: the webview never opens new windows; go through the shell.
+                                if crate::platform::is_desktop() {
+                                    ev.prevent_default();
+                                    crate::platform::open_external(&open);
+                                }
+                            }
+                        >{t}</a>
+                    }.into_any()
+                }
                 None => view! { <div class="embed-title">{t}</div> }.into_any(),
             })}
             {embed.description.clone().map(|d| view! { <div class="embed-desc">{d}</div> })}

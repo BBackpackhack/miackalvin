@@ -109,6 +109,12 @@ endpoints! {
     fn webauthn_login_start(ticket: Option<String>) -> WebauthnStartResponse
         = Post AUTH_WEBAUTHN_LOGIN_START[] body(&TicketBody { ticket });
     fn webauthn_login_finish(req: &WebauthnFinishRequest) -> AuthResponse = Post AUTH_WEBAUTHN_LOGIN_FINISH[] body(req);
+    /// The caller's passkeys (oldest first).
+    fn passkeys() -> Vec<PasskeyInfo> = Get AUTH_WEBAUTHN_CREDENTIALS[];
+    fn rename_passkey(id: uuid::Uuid, req: &UpdatePasskeyRequest) -> PasskeyInfo
+        = Patch AUTH_WEBAUTHN_CREDENTIAL[id] body(req);
+    /// Requires the account password.
+    fn delete_passkey(id: uuid::Uuid, req: &PasswordConfirm) -> () = Delete AUTH_WEBAUTHN_CREDENTIAL[id] body(req);
 
     // ── users ─────────────────────────────────────────────────────────────
     fn me() -> CurrentUser = Get ME[];
@@ -299,7 +305,10 @@ endpoints! {
     fn claim_key_packages(req: &ClaimKeyPackagesRequest) -> Vec<ClaimedKeyPackage> = Post E2EE_KEY_PACKAGES_CLAIM[] body(req);
     fn mls_messages(channel: ChannelId, q: &MlsQuery) -> Vec<MlsEnvelope> = Get E2EE_GROUP_MESSAGES[channel] query(q);
     fn post_mls(channel: ChannelId, req: &PostMlsRequest) -> PostMlsResponse = Post E2EE_GROUP_MESSAGES[channel] body(req);
-    fn welcomes() -> Vec<MlsEnvelope> = Get E2EE_WELCOMES[];
+    /// One page of the welcomes pending for this device, ordered by (channel, seq).
+    fn welcomes(q: &WelcomesQuery) -> Vec<MlsEnvelope> = Get E2EE_WELCOMES[] query(q);
+    /// This device processed (and persisted) a welcome; the server drops it.
+    fn ack_welcome(channel: ChannelId, seq: u64) -> () = Delete E2EE_WELCOME[channel, seq];
     fn key_backup() -> KeyBackup = Get E2EE_BACKUP[];
     fn put_key_backup(req: &PutKeyBackupRequest) -> () = Put E2EE_BACKUP[] body(req);
     fn delete_key_backup() -> () = Delete E2EE_BACKUP[];

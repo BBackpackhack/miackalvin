@@ -6,8 +6,10 @@
 //! * events: `transformCallback(fn)` + `invoke("plugin:event|listen", …)`
 //!
 //! Commands provided by `apps/desktop`: `secret_get {key}`, `secret_set {key,
-//! value}`, `secret_delete {key}`, `set_ptt_shortcut {accelerator}`,
-//! `open_external {url}`, `set_tray_status {unread, mentions}`.
+//! value}`, `secret_delete {key}`, `keychain_status` (→ `{backend, persistent,
+//! warning?}`; `warning` is set when tokens won't survive a reboot), `set_ptt_shortcut {accelerator}`,
+//! `open_external {url}`, `set_tray_status {unread, mentions}`,
+//! `deep_link_take` (→ deep links received before the UI listened).
 //! Events: `ptt` (bool), `tray-action` ("toggle-mute" | "toggle-deafen"),
 //! `deep-link` ("miackalvin://invite/<code>").
 
