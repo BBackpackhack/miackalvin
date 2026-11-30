@@ -58,13 +58,18 @@ pub fn VoicePanel() -> impl IntoView {
                 }
                 PingQuality::from_rtt(s.rtt_ms, loss_percent(s.packets_received, s.packets_lost))
             });
+            // Listed in a channel without a media session in this tab
+            // (reload / another tab): offer to disconnect or rejoin.
+            let here = ctx.voice.joined_here;
             let label = move || match state.get() {
+                _ if !here.get() => t!("voice.state.elsewhere"),
                 MediaState::Connected => t!("voice.connected"),
                 MediaState::Disconnected => t!("voice.state.reconnecting"),
                 MediaState::Failed => t!("voice.state.failed"),
                 MediaState::Idle | MediaState::Connecting | MediaState::Closed => t!("voice.state.connecting"),
             };
             let label_class = move || match state.get() {
+                _ if !here.get() => "label pending",
                 MediaState::Connected => "label",
                 MediaState::Failed => "label failed",
                 _ => "label pending",
@@ -103,6 +108,7 @@ pub fn VoicePanel() -> impl IntoView {
                             }}
                         </dl>
                     </Show>
+                    <Show when=move || here.get()>
                     <div class="vp-actions">
                         <button
                             class=move || if ctx.voice.camera_on.get() { "vp-action on" } else { "vp-action" }
@@ -140,6 +146,7 @@ pub fn VoicePanel() -> impl IntoView {
                             <Icon name=IconName::Sparkles class="icon-sm"/>
                         </button>
                     </div>
+                    </Show>
                 </div>
             }
         })}

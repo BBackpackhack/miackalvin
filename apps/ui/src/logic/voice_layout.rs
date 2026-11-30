@@ -34,26 +34,35 @@ pub fn best_grid(n: usize, w: f64, h: f64, gap: f64, aspect: f64) -> GridLayout 
         return GridLayout::EMPTY;
     }
     let gap = gap.max(0.0);
-    let mut best = GridLayout::EMPTY;
-    for cols in 1..=n {
-        let rows = n.div_ceil(cols);
-        let max_w = (w - gap * (cols as f64 - 1.0)) / cols as f64;
-        let max_h = (h - gap * (rows as f64 - 1.0)) / rows as f64;
-        if max_w <= 0.0 || max_h <= 0.0 {
-            continue;
-        }
-        let tile_w = max_w.min(max_h * aspect);
-        // Prefer fewer columns on ties (less empty space on the last row).
-        if tile_w > best.tile_w + 0.5 {
-            best = GridLayout {
+    let candidates: Vec<GridLayout> = (1..=n)
+        .filter_map(|cols| {
+            let rows = n.div_ceil(cols);
+            let max_w = (w - gap * (cols as f64 - 1.0)) / cols as f64;
+            let max_h = (h - gap * (rows as f64 - 1.0)) / rows as f64;
+            if max_w <= 0.0 || max_h <= 0.0 {
+                return None;
+            }
+            let tile_w = max_w.min(max_h * aspect);
+            Some(GridLayout {
                 cols,
                 rows,
                 tile_w: tile_w.floor(),
                 tile_h: (tile_w / aspect).floor(),
-            };
-        }
-    }
-    best
+            })
+        })
+        .collect();
+    let Some(biggest) = candidates.iter().map(|c| c.tile_w).reduce(f64::max) else {
+        return GridLayout::EMPTY;
+    };
+    // Near-ties (within 3 %) follow the box's orientation: more columns in
+    // a landscape box, fewer in a portrait one.
+    let near = candidates.iter().filter(|c| c.tile_w >= biggest * 0.97);
+    let pick = if w >= h {
+        near.max_by_key(|c| c.cols)
+    } else {
+        near.min_by_key(|c| c.cols)
+    };
+    pick.copied().unwrap_or(GridLayout::EMPTY)
 }
 
 /// What a tile shows.
@@ -214,6 +223,13 @@ mod tests {
         // four in a 16:9 box: 2×2
         let g = best_grid(4, 1600.0, 900.0, 8.0, TILE_ASPECT);
         assert_eq!((g.cols, g.rows), (2, 2));
+        // three in a squarish landscape box: a single column would be
+        // marginally bigger, but 2 + 1 reads better
+        let g = best_grid(3, 752.0, 650.0, 8.0, TILE_ASPECT);
+        assert_eq!((g.cols, g.rows), (2, 2));
+        // …while a portrait box keeps the column
+        let g = best_grid(3, 650.0, 752.0, 8.0, TILE_ASPECT);
+        assert_eq!((g.cols, g.rows), (1, 3));
         // tiles always fit
         for n in 1..40 {
             for (w, h) in [(1280.0, 720.0), (390.0, 700.0), (2560.0, 600.0)] {

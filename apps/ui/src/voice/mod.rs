@@ -121,6 +121,9 @@ pub struct VoiceCtl {
     video_on_join: RwSignal<bool>,
     /// We asked to leave (vs. being disconnected by a moderator).
     leaving: RwSignal<bool>,
+    /// This tab owns the media session (got `VOICE_READY`). The server can
+    /// still list us in a channel after a reload or from another tab.
+    pub joined_here: RwSignal<bool>,
     auto: StoredValue<AutoSensitivity>,
     ptt_gen: StoredValue<u64>,
     persist_gen: StoredValue<u64>,
@@ -181,6 +184,7 @@ impl VoiceCtl {
             me: RwSignal::new(UserId::NIL),
             video_on_join: RwSignal::new(false),
             leaving: RwSignal::new(false),
+            joined_here: RwSignal::new(false),
             auto: StoredValue::new(AutoSensitivity::new()),
             ptt_gen: StoredValue::new(0),
             persist_gen: StoredValue::new(0),
@@ -370,6 +374,14 @@ impl VoiceCtl {
         self.with_engine(|e| e.resume_audio());
         self.leaving.set(false);
         if let Some(c) = ctx.client() {
+            // A stale state for this very channel (reload / other tab) would
+            // make the server skip VOICE_READY: leave first, then rejoin.
+            let stale = ctx.peek(|s| s.my_voice_state().and_then(|v| v.channel_id))
+                == Some(channel)
+                && !self.joined_here.get_untracked();
+            if stale {
+                c.leave_voice();
+            }
             c.join_voice(
                 guild,
                 channel,
@@ -395,6 +407,7 @@ impl VoiceCtl {
     }
 
     fn reset_session_state(&self) {
+        self.joined_here.set(false);
         self.speaking.set(vec![]);
         self.remote_tracks.set(vec![]);
         self.camera_on.set(false);
@@ -555,7 +568,9 @@ impl VoiceCtl {
             self.pinned.set(Some(TileKey::Stream(user)));
             self.layout.set(CallLayout::Focus);
         } else if self.pinned.get_untracked() == Some(TileKey::Stream(user)) {
+            // The stream we were focused on is gone: back to the grid.
             self.pinned.set(None);
+            self.layout.set(CallLayout::Grid);
         }
     }
 
@@ -817,12 +832,17 @@ impl VoiceCtl {
 
     /// Level meter, automatic sensitivity and stats (every 100 ms).
     fn poll(&self) {
-        let Some(st) = self
+        let Some(mut st) = self
             .engine
             .with_value(|e| e.as_ref().filter(|e| e.is_joined()).map(|e| e.stats()))
         else {
             return;
         };
+        // Some stats samples carry no RTT (no nominated pair measured yet):
+        // keep showing the last known ping instead of flickering to "—".
+        if st.rtt_ms.is_none() && st.state == MediaState::Connected {
+            st.rtt_ms = self.stats.with_untracked(|s| s.rtt_ms);
+        }
         let level = st.input_level_db;
         if (self.input_level.get_untracked() - level).abs() > 0.5 {
             self.input_level.set(level);
@@ -1023,6 +1043,7 @@ impl VoiceCtl {
         match ev {
             Event::Ready(r) => self.me.set(r.user.profile.user.id),
             Event::VoiceReady(info) => {
+                self.joined_here.set(true);
                 let opts = JoinOptions::from_ready(info, self.me.get_untracked());
                 // A (re)join restarts the media session: local captures end.
                 // The camera can be restarted; screen capture needs a gesture.

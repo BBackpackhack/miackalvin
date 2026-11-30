@@ -27,6 +27,7 @@ pub use panel::VoicePanel;
 pub use participants::{SidebarParticipants, VoiceRowActions, VoiceRowBadge};
 
 use crate::state::AppCtx;
+use leptos::prelude::{Get, GetUntracked};
 use miackalvin_client_core::store::Slices;
 use miackalvin_proto::ChannelId;
 use miackalvin_proto::models::ChannelKind;
@@ -53,7 +54,9 @@ pub fn join_and_open(ctx: &AppCtx, channel: ChannelId) {
             s.my_voice_state().and_then(|v| v.channel_id) == Some(channel),
         )
     });
-    if !here {
+    // Also (re)join when the server lists us here without a media session
+    // in this tab (after a reload).
+    if !here || !ctx.voice.joined_here.get_untracked() {
         ctx.voice.join(ctx, guild, channel);
     }
     ctx.open_channel(channel);
@@ -69,7 +72,7 @@ pub(crate) fn participants(ctx: &AppCtx, channel: ChannelId) -> Vec<miackalvin_p
     })
 }
 
-/// Are we connected to `channel`? (tracked)
+/// Are we connected to `channel` with media in this tab? (tracked)
 pub(crate) fn in_channel(ctx: &AppCtx, channel: ChannelId) -> bool {
-    ctx.voice.current_channel(ctx) == Some(channel)
+    ctx.voice.current_channel(ctx) == Some(channel) && ctx.voice.joined_here.get()
 }

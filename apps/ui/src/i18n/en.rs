@@ -421,6 +421,7 @@ pub const EN: super::Table = &[
     ("voice.state.connecting", "Connecting…"),
     ("voice.state.reconnecting", "Reconnecting…"),
     ("voice.state.failed", "Connection failed"),
+    ("voice.state.elsewhere", "Connected in another tab"),
     ("voice.stats.ping", "Ping"),
     ("voice.stats.loss", "Packet loss"),
     ("voice.stats.sent", "Sent"),
