@@ -8,6 +8,8 @@ pub mod e2ee;
 // community & navigation features (search, threads, forums, events, …)
 pub mod community;
 pub mod modals;
+// composer workstream: emoji / sticker / GIF pickers.
+pub mod pickers;
 pub mod settings;
 pub mod shell;
 // voice: call view, voice panel, soundboard, stage, participant menus

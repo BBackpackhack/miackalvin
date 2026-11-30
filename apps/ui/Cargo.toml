@@ -28,6 +28,8 @@ uuid.workspace = true
 qrcode = { version = "0.14", default-features = false }
 # e2ee: verification QR payload encoding
 base64.workspace = true
+# composer workstream: Unicode emoji names/shortcodes/groups/skin tones.
+emojis = "0.9"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
@@ -102,6 +104,28 @@ web-sys = { version = "0.3", features = [
     "MediaStreamConstraints",
     "MediaStreamTrack",
     "MediaTrackConstraints",
+    # composer workstream: contenteditable controller, voice messages.
+    "Selection",
+    "Range",
+    "Text",
+    "CharacterData",
+    "CompositionEvent",
+    "PointerEvent",
+    "MediaDevices",
+    "MediaStream",
+    "MediaStreamTrack",
+    "MediaStreamConstraints",
+    "MediaRecorder",
+    "MediaRecorderOptions",
+    "RecordingState",
+    "BlobEvent",
+    "AudioContext",
+    "BaseAudioContext",
+    "AudioNode",
+    "AnalyserNode",
+    "MediaStreamAudioSourceNode",
+    "HtmlMediaElement",
+    "HtmlAudioElement",
 ] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

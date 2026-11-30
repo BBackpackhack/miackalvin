@@ -103,8 +103,6 @@ fn SystemMessage(msg: Message) -> impl IntoView {
     }
 }
 
-const QUICK_REACTIONS: &[&str] = &["👍", "❤️", "😂", "🎉", "😮", "🦀", "🔥", "👀"];
-
 #[component]
 fn UserMessage(
     msg: Message,
@@ -225,34 +223,9 @@ fn UserMessage(
         }));
     };
     let more_menu2 = more_menu.clone();
+    // composer workstream: "Add reaction" opens the full emoji picker.
     let react_menu = move |ev: web_sys::MouseEvent| {
-        let entries = QUICK_REACTIONS
-            .iter()
-            .map(|e| {
-                let e = *e;
-                MenuEntry::Item {
-                    label: e.to_string(),
-                    icon: None,
-                    hint: None,
-                    danger: false,
-                    action: Callback::new(move |_| {
-                        toggle_reaction(
-                            ctx,
-                            channel,
-                            id,
-                            ReactionEmoji::Unicode {
-                                value: e.to_string(),
-                            },
-                        )
-                    }),
-                }
-            })
-            .collect();
-        ctx.ui.context_menu.set(Some(ContextMenuState {
-            x: ev.client_x() as f64 - 180.0,
-            y: ev.client_y() as f64 + 10.0,
-            entries,
-        }));
+        crate::screens::pickers::open_reaction_picker(channel, id, &ev);
     };
 
     view! {
@@ -295,6 +268,9 @@ fn UserMessage(
                         <div class=if jumbo { "message-content jumbo" } else { "message-content" }>
                             {if encrypted {
                                 view! { <span class="encrypted">{c}</span> }.into_any()
+                            } else if let Some(gif) = crate::screens::pickers::gif_message_view(&c) {
+                                // composer workstream: GIF messages render inline.
+                                gif
                             } else {
                                 render_markdown(&c)
                             }}
@@ -467,6 +443,9 @@ fn Attachments(items: Vec<Attachment>) -> impl IntoView {
                     }.into_any()
                 } else if ct.starts_with("video/") {
                     view! { <video class="attachment-video" src=url controls=true preload="metadata"></video> }.into_any()
+                } else if ct.starts_with("audio/") && a.waveform.is_some() {
+                    // composer workstream: voice messages get the waveform player.
+                    view! { <super::composer::VoiceMessagePlayer attachment=a.clone() url=url/> }.into_any()
                 } else if ct.starts_with("audio/") {
                     view! {
                         <div class="attachment-audio">

@@ -229,8 +229,6 @@ fn ChannelRow(channel: Channel) -> impl IntoView {
         {(!is_voice).then(|| view! { <crate::screens::community::SidebarThreads parent=id/> })}
     }
 }
-    }
-}
 
 #[component]
 pub fn DmSidebar() -> impl IntoView {
