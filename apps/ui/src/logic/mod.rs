@@ -8,6 +8,8 @@ pub mod fuzzy;
 pub mod grouping;
 pub mod mentions;
 pub mod qr;
+// passkeys: WebAuthn JSON <-> browser credential mapping
+pub mod webauthn;
 // voice: call layout, preferences / keybinds, media errors & chimes
 pub mod voice_layout;
 pub mod voice_media;

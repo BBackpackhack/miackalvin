@@ -155,6 +155,43 @@ fn install_shortcuts(ctx: AppCtx) {
     on_cleanup(move || handle.remove());
 }
 
+/// Keep CSS tooltips (`data-tooltip`) inside the viewport: when one is
+/// about to show near a viewport edge, anchor it to the element's edge via
+/// `data-tooltip-align` (see `styles/components.css`).
+fn install_tooltip_placement() {
+    use wasm_bindgen::JsCast;
+    fn place(target: Option<web_sys::EventTarget>) {
+        let Some(el) = target
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .and_then(|e| e.closest("[data-tooltip]").ok().flatten())
+        else {
+            return;
+        };
+        if el.get_attribute("data-tooltip-pos").as_deref() == Some("right") {
+            return;
+        }
+        let Some(vw) = platform::window()
+            .and_then(|w| w.inner_width().ok())
+            .and_then(|v| v.as_f64())
+        else {
+            return;
+        };
+        let label = el.get_attribute("data-tooltip").unwrap_or_default();
+        let r = el.get_bounding_client_rect();
+        let tip = crate::logic::format::tooltip_width(&label, vw);
+        let _ = match crate::logic::format::tooltip_align(r.left(), r.width(), tip, vw, 8.0) {
+            Some(a) => el.set_attribute("data-tooltip-align", a),
+            None => el.remove_attribute("data-tooltip-align"),
+        };
+    }
+    let over = window_event_listener(leptos::ev::pointerover, |ev| place(ev.target()));
+    let focus = window_event_listener(leptos::ev::focusin, |ev| place(ev.target()));
+    on_cleanup(move || {
+        over.remove();
+        focus.remove();
+    });
+}
+
 fn install_desktop_bridge(ctx: AppCtx) {
     if !platform::is_desktop() {
         return;
@@ -245,6 +282,7 @@ pub fn App() -> impl IntoView {
     ctx.badge_effect();
     ctx.voice.install(ctx);
     install_shortcuts(ctx);
+    install_tooltip_placement();
     install_desktop_bridge(ctx);
     // community: state, navigation effects, links in the address bar
     crate::screens::community::install(ctx);

@@ -105,8 +105,49 @@ pub fn ellipsize(s: &str, max: usize) -> String {
     }
 }
 
+/// Where a CSS tooltip should anchor so it stays inside the viewport:
+/// `None` = centred on the element, `"end"` = right-aligned with it (near
+/// the right edge), `"start"` = left-aligned (near the left edge).
+pub fn tooltip_align(
+    left: f64,
+    width: f64,
+    tip_width: f64,
+    viewport: f64,
+    margin: f64,
+) -> Option<&'static str> {
+    let center = left + width / 2.0;
+    if center + tip_width / 2.0 > viewport - margin {
+        Some("end")
+    } else if center - tip_width / 2.0 < margin {
+        Some("start")
+    } else {
+        None
+    }
+}
+
+/// Rough rendered width of a tooltip label (0.8rem semibold, 10px padding,
+/// capped like the CSS `max-width`).
+pub fn tooltip_width(label: &str, viewport: f64) -> f64 {
+    let est = label.chars().count() as f64 * 7.2 + 20.0;
+    est.min(320.0).min(viewport - 16.0).max(0.0)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tooltips_stay_inside_the_viewport() {
+        use super::{tooltip_align, tooltip_width};
+        // phone width, button flush with the right edge of a header
+        assert_eq!(tooltip_align(340.0, 36.0, 120.0, 390.0, 8.0), Some("end"));
+        // left edge
+        assert_eq!(tooltip_align(0.0, 36.0, 120.0, 390.0, 8.0), Some("start"));
+        // plenty of room
+        assert_eq!(tooltip_align(150.0, 36.0, 120.0, 390.0, 8.0), None);
+        assert!(tooltip_width("Search", 390.0) > 40.0);
+        assert_eq!(tooltip_width(&"x".repeat(500), 1000.0), 320.0);
+        assert_eq!(tooltip_width(&"x".repeat(500), 200.0), 184.0);
+    }
+
     use super::*;
     use miackalvin_proto::models::Color;
 

@@ -1,5 +1,10 @@
 //! Autocomplete sources: `@` members / roles / everyone, `#` channels,
 //! `:` emoji (Unicode + usable custom), `/` slash commands.
+//!
+//! E2EE channels: the server can't see mentions there, so only what
+//! recipients detect locally after decrypting is offered — members, plus
+//! `@everyone` / `@here` in group DMs (not roles or guild-wide pings, which
+//! nobody could authorise client-side).
 
 use crate::components::*;
 use crate::logic::composer::{commands, emoji};
@@ -10,7 +15,7 @@ use crate::screens::shell::media;
 use crate::state::AppCtx;
 use leptos::prelude::*;
 use miackalvin_client_core::store::Slices;
-use miackalvin_proto::models::ApplicationCommand;
+use miackalvin_proto::models::{ApplicationCommand, ChannelKind};
 use miackalvin_proto::{ChannelId, GuildId, Permissions, UserId};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -51,10 +56,29 @@ pub fn title(kind: TriggerKind) -> &'static str {
     }
 }
 
+fn everyone_suggestions(q: &str, out: &mut Vec<Suggestion>) {
+    for (word, sub) in [
+        ("everyone", crate::t!("composer.ac.everyone")),
+        ("here", crate::t!("composer.ac.here")),
+    ] {
+        if word.starts_with(&q.to_lowercase()) {
+            out.push(Suggestion {
+                sub: sub.to_string(),
+                glyph: Some("@".into()),
+                ..Suggestion::plain(format!("@{word}"), format!("@{word}"))
+            });
+        }
+    }
+}
+
 fn users(ctx: AppCtx, channel: ChannelId, guild: Option<GuildId>, q: &str) -> Vec<Suggestion> {
     ctx.store(
         Slices::MEMBERS | Slices::USERS | Slices::CHANNELS | Slices::ROLES,
         |s| {
+            let (e2ee, group_dm) = s
+                .channel(channel)
+                .map(|c| (c.e2ee, c.kind == ChannelKind::GroupDm))
+                .unwrap_or_default();
             let mut people: Vec<(UserId, String, String, Option<String>)> = Vec::new();
             if let Some(g) = guild.and_then(|g| s.guild(g)) {
                 for m in g.members.values() {
@@ -100,7 +124,10 @@ fn users(ctx: AppCtx, channel: ChannelId, guild: Option<GuildId>, q: &str) -> Ve
                     }
                 })
                 .collect();
-            if let Some(g) = guild.and_then(|g| s.guild(g)) {
+            if e2ee && group_dm {
+                everyone_suggestions(q, &mut out);
+            }
+            if let Some(g) = guild.and_then(|g| s.guild(g)).filter(|_| !e2ee) {
                 let can_everyone = s.can(channel, Permissions::MENTION_EVERYONE);
                 let roles: Vec<(usize, String)> = g
                     .roles
@@ -119,18 +146,7 @@ fn users(ctx: AppCtx, channel: ChannelId, guild: Option<GuildId>, q: &str) -> Ve
                     });
                 }
                 if can_everyone {
-                    for (word, sub) in [
-                        ("everyone", crate::t!("composer.ac.everyone")),
-                        ("here", crate::t!("composer.ac.here")),
-                    ] {
-                        if word.starts_with(&q.to_lowercase()) {
-                            out.push(Suggestion {
-                                sub: sub.to_string(),
-                                glyph: Some("@".into()),
-                                ..Suggestion::plain(format!("@{word}"), format!("@{word}"))
-                            });
-                        }
-                    }
+                    everyone_suggestions(q, &mut out);
                 }
             }
             out

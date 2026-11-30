@@ -24,7 +24,7 @@ use crate::gateway::ConnectionState;
 use miackalvin_proto::gateway::{Event, Ready};
 use miackalvin_proto::models::*;
 use miackalvin_proto::*;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 bitflags::bitflags! {
     /// Independently versioned parts of the store.
@@ -105,6 +105,21 @@ pub enum Decrypted {
     Failed(String),
 }
 
+/// A mention of the current user found in a decrypted E2EE message.
+///
+/// The server can't see mentions inside ciphertext, so they are detected
+/// and counted locally (never reported back to the server). See
+/// [`Store::store_decrypted`] and [`Store::local_mention_count`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LocalMention {
+    pub channel: ChannelId,
+    pub message: MessageId,
+    pub guild: Option<GuildId>,
+    /// The server already counted this message as a mention (every message
+    /// in a DM / group DM, reply pings), so it must not be added again.
+    pub server_counted: bool,
+}
+
 /// Everything known about a guild the user is in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GuildState {
@@ -173,6 +188,8 @@ pub struct Store {
     pub(crate) typing: HashMap<ChannelId, Vec<(UserId, Timestamp)>>,
     pub(crate) last_pin_at: HashMap<ChannelId, Option<Timestamp>>,
     pub(crate) decrypted: HashMap<MessageId, Decrypted>,
+    /// Unread E2EE messages mentioning us, per channel → `server_counted`.
+    pub(crate) local_mentions: HashMap<ChannelId, BTreeMap<MessageId, bool>>,
     pub(crate) e2ee: crate::e2ee::E2eeView,
     pub(crate) notices: Vec<String>,
     pub(crate) voice_join: Option<VoiceJoinInfo>,
@@ -210,6 +227,7 @@ impl Store {
             typing: HashMap::new(),
             last_pin_at: HashMap::new(),
             decrypted: HashMap::new(),
+            local_mentions: HashMap::new(),
             e2ee: Default::default(),
             notices: Vec::new(),
             voice_join: None,
@@ -300,6 +318,8 @@ impl Store {
         let member_versions = std::mem::take(&mut self.member_versions);
         let clock = self.clock;
         let decrypted = std::mem::take(&mut self.decrypted);
+        // Local (E2EE) mentions survive a resync: the server can't restore them.
+        let local_mentions = std::mem::take(&mut self.local_mentions);
         let e2ee = std::mem::take(&mut self.e2ee);
         *self = Store::new(self.window);
         self.e2ee = e2ee;
@@ -309,6 +329,7 @@ impl Store {
         self.member_versions = member_versions;
         self.clock = clock;
         self.decrypted = decrypted;
+        self.local_mentions = local_mentions;
 
         self.session_id = Some(r.session_id.clone());
         self.me = Some(r.user.clone());
@@ -628,6 +649,13 @@ impl Store {
                     ch.channel(*channel_id);
                 }
                 self.decrypted.remove(message_id);
+                if self
+                    .local_mentions
+                    .get_mut(channel_id)
+                    .is_some_and(|l| l.remove(message_id).is_some())
+                {
+                    ch.add(Slices::READ_STATES);
+                }
             }
             Event::MessageDeleteBulk {
                 channel_id,
@@ -739,6 +767,9 @@ impl Store {
             }
             Event::ReadStateUpdate(rs) => {
                 self.read_states.insert(rs.channel_id, rs.clone());
+                if let Some(last) = rs.last_read_message_id {
+                    self.prune_local_mentions(rs.channel_id, last);
+                }
                 ch.add(Slices::READ_STATES);
             }
             Event::MentionCreate { channel_id, .. } => {
@@ -860,6 +891,7 @@ impl Store {
                 rs.last_read_message_id = Some(m.id);
             }
             rs.mention_count = 0;
+            self.prune_local_mentions(m.channel_id, m.id);
             ch.add(Slices::READ_STATES);
         }
     }
@@ -1014,6 +1046,7 @@ impl Store {
             rs.last_read_message_id = Some(mid);
             ch.add(Slices::READ_STATES);
         }
+        self.prune_local_mentions(channel, mid);
         self.commit(&ch);
         ch
     }
@@ -1063,8 +1096,26 @@ impl Store {
             rs.mention_count = 0;
             ch.add(Slices::READ_STATES);
         }
+        if self.prune_local_mentions(channel, message) {
+            ch.add(Slices::READ_STATES);
+        }
         self.commit(&ch);
         ch
+    }
+
+    /// Forget local mentions at or before `read` (the channel was read up to
+    /// there). Returns whether any were dropped.
+    fn prune_local_mentions(&mut self, channel: ChannelId, read: MessageId) -> bool {
+        let Some(l) = self.local_mentions.get_mut(&channel) else {
+            return false;
+        };
+        let before = l.len();
+        l.retain(|id, _| *id > read);
+        let changed = l.len() != before;
+        if l.is_empty() {
+            self.local_mentions.remove(&channel);
+        }
+        changed
     }
 
     pub fn set_decrypted(
@@ -1073,11 +1124,68 @@ impl Store {
         message: MessageId,
         d: Decrypted,
     ) -> Changes {
+        self.store_decrypted(channel, message, d).1
+    }
+
+    /// Store a decryption result. If the plaintext mentions the current user
+    /// (and the message is new and unread), the mention is counted locally
+    /// and returned so the caller can notify the user. Nothing about it is
+    /// sent to the server.
+    pub fn store_decrypted(
+        &mut self,
+        channel: ChannelId,
+        message: MessageId,
+        d: Decrypted,
+    ) -> (Option<LocalMention>, Changes) {
         let mut ch = Changes::default();
+        let found = match &d {
+            Decrypted::Ok(body) => self.detect_local_mention(channel, message, body),
+            Decrypted::Failed(_) => None,
+        };
         self.decrypted.insert(message, d);
         ch.channel(channel);
+        if let Some(lm) = found {
+            self.local_mentions
+                .entry(channel)
+                .or_default()
+                .insert(message, lm.server_counted);
+            ch.add(Slices::READ_STATES);
+        }
         self.commit(&ch);
-        ch
+        (found, ch)
+    }
+
+    /// A fresh mention of us in a just-decrypted message, if any. Our own
+    /// messages, edits (like the server, edits never notify), `@silent`
+    /// messages, already-read and already-counted messages don't count.
+    fn detect_local_mention(
+        &self,
+        channel: ChannelId,
+        message: MessageId,
+        body: &E2eeMessageBody,
+    ) -> Option<LocalMention> {
+        let me = self.my_id()?;
+        let c = self.channels.get(&channel)?;
+        let m = self.messages.get(&channel)?.get(message)?;
+        if m.author.id == me
+            || m.edited_at.is_some()
+            || body.edit_of.is_some()
+            || m.flags.contains(MessageFlags::SILENT)
+            || self.last_read(channel).is_some_and(|l| message <= l)
+            || self
+                .local_mentions
+                .get(&channel)
+                .is_some_and(|l| l.contains_key(&message))
+            || !self.body_mentions_me(c, body, me)
+        {
+            return None;
+        }
+        Some(LocalMention {
+            channel,
+            message,
+            guild: c.guild_id,
+            server_counted: c.kind.is_private() || m.mentions.contains(&me),
+        })
     }
 
     pub fn set_connection(&mut self, state: ConnectionState) -> Changes {

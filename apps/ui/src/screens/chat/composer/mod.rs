@@ -14,21 +14,24 @@
 
 mod autocomplete;
 mod commands;
+mod complete;
 mod dom;
 mod editor;
+mod inline;
 mod poll;
 mod toolbar;
 mod uploads;
 mod voice;
 
 pub use editor::{EditorHandle, RichEditor};
+pub use inline::MessageEditor;
 pub use voice::VoiceMessagePlayer;
 
 use crate::components::*;
-use crate::logic::composer::edit::{self, Edit};
+use crate::logic::composer::edit;
 use crate::logic::composer::markdown::Chip;
 use crate::logic::composer::{self as logic, commands as cmd_logic, gif};
-use crate::logic::mentions::{TriggerKind, active_trigger, apply_completion};
+use crate::logic::mentions::TriggerKind;
 use crate::screens::pickers::{
     ExpressionPicker, PickEvent, ReactionPickerHost, Tab, XButton, XIcon, XIconName,
 };
@@ -36,6 +39,7 @@ use crate::state::{AppCtx, use_app};
 use crate::t;
 use autocomplete::{AutocompletePopup, Suggestion};
 use commands::{CommandDraft, CommandForm};
+use complete::Completion;
 use dom::ChipView;
 use leptos::leptos_dom::helpers::set_interval_with_handle;
 use leptos::prelude::*;
@@ -76,7 +80,10 @@ impl Info {
     }
 }
 
-fn chip_resolver(ctx: AppCtx, guild: Option<GuildId>) -> impl Fn(&Chip) -> ChipView + 'static {
+pub(super) fn chip_resolver(
+    ctx: AppCtx,
+    guild: Option<GuildId>,
+) -> impl Fn(&Chip) -> ChipView + 'static {
     move |c: &Chip| match c {
         Chip::User(u) => ChipView {
             label: format!(
@@ -139,8 +146,6 @@ pub fn Composer(
         .unwrap_or_default();
     let ed = EditorHandle::new(draft);
     let uploads = RwSignal::new(Vec::<Upload>::new());
-    let ac_index = RwSignal::new(0usize);
-    let ac_dismissed = RwSignal::new(false);
     let picker = RwSignal::new(None::<Tab>);
     let cmd_form = RwSignal::new(None::<CommandDraft>);
     let cmds = RwSignal::new(None::<(GuildId, Vec<ApplicationCommand>)>);
@@ -287,34 +292,22 @@ pub fn Composer(
     });
 
     // ── autocomplete ──
-    let trigger = Memo::new(move |_| {
-        if ac_dismissed.get() || cmd_form.with(Option::is_some) {
-            return None;
-        }
-        let (a, f) = ed.sel.get();
-        if a != f {
-            return None;
-        }
-        ed.text.with(|t| {
-            if edit::in_code_block(t, f) {
-                return None;
-            }
-            active_trigger(t, f)
-        })
-    });
+    let ac = Completion::new(
+        ctx,
+        ed,
+        channel,
+        guild,
+        Signal::derive(move || cmd_form.with(Option::is_some)),
+        Some(cmds),
+    );
     Effect::new(move |_| {
-        if trigger.with(|t| t.as_ref().is_some_and(|t| t.kind == TriggerKind::Command))
+        if ac
+            .trigger
+            .with(|t| t.as_ref().is_some_and(|t| t.kind == TriggerKind::Command))
             && let Some(g) = guild
         {
             commands::load_commands(ctx, g, cmds);
         }
-    });
-    let suggestions = Memo::new(move |_| {
-        let Some(tr) = trigger.get() else {
-            return vec![];
-        };
-        let list = cmds.with(|c| c.as_ref().map(|(_, l)| l.clone()).unwrap_or_default());
-        autocomplete::suggestions(ctx, channel, guild, &tr, &list)
     });
 
     let apply = move |s: Suggestion| {
@@ -326,12 +319,7 @@ pub fn Composer(
             }
             return;
         }
-        let Some(tr) = trigger.get_untracked() else {
-            return;
-        };
-        let (text, pos) = apply_completion(&ed.get(), &tr, &s.insert);
-        ac_index.set(0);
-        ed.apply(Edit::caret(text, pos));
+        ac.insert(ed, &s);
     };
 
     // ── sending ──
@@ -444,7 +432,7 @@ pub fn Composer(
         ed.clear();
         uploads.set(vec![]);
         ctx.ui.reply.set(None);
-        ac_dismissed.set(false);
+        ac.reset();
         let restore = attachments.is_empty().then(|| content.clone());
         send_draft(
             Draft {
@@ -524,7 +512,15 @@ pub fn Composer(
                 w.messages
                     .iter()
                     .rev()
-                    .find(|m| Some(m.author.id) == me && m.encrypted.is_none() && m.poll.is_none())
+                    .find(|m| {
+                        // e2ee: encrypted messages are editable once decrypted here.
+                        let editable = m.encrypted.is_none()
+                            || matches!(
+                                s.decrypted(m.id),
+                                Some(miackalvin_client_core::store::Decrypted::Ok(_))
+                            );
+                        Some(m.author.id) == me && editable && m.poll.is_none()
+                    })
                     .map(|m| m.id)
             })
         });
@@ -539,37 +535,11 @@ pub fn Composer(
     };
 
     let on_key = Callback::new(move |ev: web_sys::KeyboardEvent| -> bool {
+        if ac.on_key(&ev, apply) {
+            return true;
+        }
         let key = ev.key();
         let primary = ev.ctrl_key() || ev.meta_key();
-        let list = suggestions.get_untracked();
-        if !list.is_empty() {
-            let n = list.len();
-            match key.as_str() {
-                "ArrowDown" => {
-                    ev.prevent_default();
-                    ac_index.update(|i| *i = (*i + 1) % n);
-                    return true;
-                }
-                "ArrowUp" => {
-                    ev.prevent_default();
-                    ac_index.update(|i| *i = (*i + n - 1) % n);
-                    return true;
-                }
-                "Tab" | "Enter" if !ev.shift_key() && !primary => {
-                    ev.prevent_default();
-                    let i = ac_index.get_untracked().min(n - 1);
-                    apply(list[i].clone());
-                    return true;
-                }
-                "Escape" => {
-                    ev.prevent_default();
-                    ev.stop_propagation();
-                    ac_dismissed.set(true);
-                    return true;
-                }
-                _ => {}
-            }
-        }
         match key.as_str() {
             "Enter" if !ev.shift_key() && !ev.is_composing() => {
                 let caret = ed.caret();
@@ -617,8 +587,7 @@ pub fn Composer(
     });
 
     let on_input = Callback::new(move |_| {
-        ac_dismissed.set(false);
-        ac_index.set(0);
+        ac.reset();
         if !ed.text.with_untracked(|t| t.trim().is_empty())
             && let Some(c) = ctx.client()
         {
@@ -689,9 +658,9 @@ pub fn Composer(
         <div class="composer-wrap xc-wrap">
             <ReactionPickerHost/>
             <AutocompletePopup
-                items=suggestions
-                kind=Signal::derive(move || trigger.get().map(|t| t.kind))
-                active=ac_index
+                items=ac.items
+                kind=ac.kind()
+                active=ac.index
                 on_pick=Callback::new(apply)
             />
             <ExpressionPicker

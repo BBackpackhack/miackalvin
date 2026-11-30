@@ -97,12 +97,6 @@ pub fn MessageList(channel: ChannelId) -> impl IntoView {
                         is_reply: m.reply_to.is_some(),
                     })
                     .collect();
-                let my_roles: Vec<_> = s
-                    .channel(channel)
-                    .and_then(|c| c.guild_id)
-                    .and_then(|g| s.guild(g))
-                    .map(|g| g.me.roles.clone())
-                    .unwrap_or_default();
                 let items = grouping::build(&metas, last_read, me);
                 let mut rows = Vec::with_capacity(items.len());
                 for it in items {
@@ -117,12 +111,8 @@ pub fn MessageList(channel: ChannelId) -> impl IntoView {
                         }),
                         Item::Message { index, head } => {
                             let (m, state) = all[index];
-                            let mentioned = me.is_some_and(|u| m.mentions.contains(&u))
-                                || m.mention_everyone
-                                || m.mention_roles.iter().any(|r| my_roles.contains(r))
-                                || m.referenced.as_ref().is_some_and(|r| {
-                                    Some(r.author.id) == me && m.mentions.contains(&r.author.id)
-                                });
+                            // Includes mentions found in decrypted E2EE messages.
+                            let mentioned = s.mentions_me(m);
                             // e2ee: re-render when a failure turns into plaintext (and back).
                             let decrypt = match s.decrypted(m.id) {
                                 Some(miackalvin_client_core::store::Decrypted::Ok(_)) => 1,

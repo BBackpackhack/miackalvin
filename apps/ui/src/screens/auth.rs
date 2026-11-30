@@ -1,4 +1,5 @@
-//! Instance picker, login, registration and two-factor screens.
+//! Instance picker, login (password or passkey), registration and
+//! two-factor (authenticator code, recovery code or passkey) screens.
 
 use crate::app::start_session;
 use crate::components::*;
@@ -16,7 +17,15 @@ enum Step {
     Instance,
     Login,
     Register,
-    Mfa { ticket: String, recovery: bool },
+    Mfa {
+        ticket: String,
+        /// The account has an authenticator app (codes / recovery codes).
+        totp: bool,
+        /// The account has passkeys.
+        webauthn: bool,
+        /// Show the recovery-code input instead of the 6-digit one.
+        recovery: bool,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -38,6 +47,54 @@ impl AuthState {
     fn http(&self) -> Http {
         Http::new(self.base.get_untracked(), Credentials::None)
     }
+    /// Passkeys can be used for this instance from this page.
+    fn passkeys_here(&self) -> bool {
+        crate::webauthn::available_for(&self.base.get())
+    }
+}
+
+/// Sign in with a passkey: passwordless (discoverable credential) without a
+/// `ticket`, or as the second factor after the password step with one.
+fn passkey_login(
+    ctx: crate::state::AppCtx,
+    st: AuthState,
+    ticket: Option<String>,
+    pending: RwSignal<bool>,
+) {
+    if st.busy.get_untracked() {
+        return;
+    }
+    st.busy.set(true);
+    pending.set(true);
+    st.error.set(None);
+    let http = st.http();
+    leptos::task::spawn_local(async move {
+        let fail = move |msg: String| {
+            st.busy.set(false);
+            pending.set(false);
+            st.error.set(Some(msg));
+        };
+        let start = match http.webauthn_login_start(ticket.clone()).await {
+            Ok(s) => s,
+            Err(e) => return fail(e.user_message()),
+        };
+        let credential = match crate::webauthn::get(start.options).await {
+            Ok(c) => c,
+            // Dismissed / timed out: say so calmly, nothing else to do.
+            Err(e) => return fail(e.message()),
+        };
+        let req = WebauthnFinishRequest {
+            ceremony_id: start.ceremony_id,
+            credential,
+            name: None,
+            ticket,
+            device_name: device_name(),
+        };
+        match http.webauthn_login_finish(&req).await {
+            Ok(auth) => finish(ctx, st, auth),
+            Err(e) => fail(e.user_message()),
+        }
+    });
 }
 
 /// Finish authentication: build credentials, persist the account, start.
@@ -124,7 +181,9 @@ pub fn AuthScreen() -> impl IntoView {
                         Step::Instance => view! { <InstanceStep st=st/> }.into_any(),
                         Step::Login => view! { <LoginStep st=st/> }.into_any(),
                         Step::Register => view! { <RegisterStep st=st/> }.into_any(),
-                        Step::Mfa { ticket, recovery } => view! { <MfaStep st=st ticket=ticket recovery=recovery/> }.into_any(),
+                        Step::Mfa { ticket, totp, webauthn, recovery } => view! {
+                            <MfaStep st=st ticket=ticket totp=totp webauthn=webauthn recovery=recovery/>
+                        }.into_any(),
                     }
                 }}
             </main>
@@ -310,11 +369,13 @@ fn LoginStep(st: AuthState) -> impl IntoView {
     let ctx = use_app();
     let username = RwSignal::new(String::new());
     let password = RwSignal::new(String::new());
+    let passkey_pending = RwSignal::new(false);
     let submit = move || {
         if st.busy.get_untracked() {
             return;
         }
         st.busy.set(true);
+        passkey_pending.set(false);
         st.error.set(None);
         let req = LoginRequest {
             username: username.get_untracked().trim().to_lowercase(),
@@ -329,7 +390,9 @@ fn LoginStep(st: AuthState) -> impl IntoView {
                     st.busy.set(false);
                     st.step.set(Step::Mfa {
                         ticket: mfa.ticket,
-                        recovery: !mfa.totp,
+                        totp: mfa.totp,
+                        webauthn: mfa.webauthn,
+                        recovery: !mfa.totp && !mfa.webauthn,
                     });
                 }
                 Err(e) => {
@@ -354,7 +417,21 @@ fn LoginStep(st: AuthState) -> impl IntoView {
             <Input value=username label=t!("auth.username") autocomplete="username" icon=IconName::User required=true autofocus=true/>
             <Input value=password label=t!("auth.password") kind="password" autocomplete="current-password" icon=IconName::Key required=true/>
             <FormError st=st/>
-            <Button submit=true block=true size=Size::Lg loading=st.busy>{t!("auth.login")}</Button>
+            <Button submit=true block=true size=Size::Lg loading=Signal::derive(move || st.busy.get() && !passkey_pending.get())>{t!("auth.login")}</Button>
+            <Show when=move || st.passkeys_here()>
+                <Divider label=t!("auth.or").to_string()/>
+                <Button
+                    variant=Variant::Secondary
+                    block=true
+                    size=Size::Lg
+                    icon=IconName::Key
+                    class="passkey-btn"
+                    loading=Signal::derive(move || st.busy.get() && passkey_pending.get())
+                    on_click=move |_| passkey_login(ctx, st, None, passkey_pending)
+                >
+                    {t!("auth.passkey.sign_in")}
+                </Button>
+            </Show>
             <Show when=can_register>
                 <p class="auth-alt">
                     {t!("auth.no_account")} " "
@@ -365,7 +442,7 @@ fn LoginStep(st: AuthState) -> impl IntoView {
     }
 }
 
-fn device_name() -> String {
+pub(crate) fn device_name() -> String {
     let ua = platform::window()
         .and_then(|w| w.navigator().user_agent().ok())
         .unwrap_or_default();
@@ -510,16 +587,27 @@ fn RegisterStep(st: AuthState) -> impl IntoView {
 }
 
 #[component]
-fn MfaStep(st: AuthState, ticket: String, recovery: bool) -> impl IntoView {
+fn MfaStep(
+    st: AuthState,
+    ticket: String,
+    totp: bool,
+    webauthn: bool,
+    recovery: bool,
+) -> impl IntoView {
     let ctx = use_app();
     let code = RwSignal::new(String::new());
     let ticket = StoredValue::new(ticket);
+    let passkey_pending = RwSignal::new(false);
+    // A code (or recovery code) can be typed: authenticator app enabled, or
+    // nothing else is available for this account.
+    let codes = totp || recovery || !webauthn;
     let submit = move || {
         let c: String = code.get_untracked().split_whitespace().collect();
-        if c.is_empty() || st.busy.get_untracked() {
+        if !codes || c.is_empty() || st.busy.get_untracked() {
             return;
         }
         st.busy.set(true);
+        passkey_pending.set(false);
         st.error.set(None);
         let req = MfaTotpRequest {
             ticket: ticket.get_value(),
@@ -544,6 +632,15 @@ fn MfaStep(st: AuthState, ticket: String, recovery: bool) -> impl IntoView {
             submit();
         }
     });
+    let subtitle = if recovery {
+        t!("auth.mfa.recovery_subtitle")
+    } else if webauthn && totp {
+        t!("auth.mfa.passkey_or_code")
+    } else if webauthn {
+        t!("auth.mfa.passkey_subtitle")
+    } else {
+        t!("auth.mfa.subtitle")
+    };
     view! {
         <form class="auth-card" on:submit=move |ev| { ev.prevent_default(); submit(); }>
             <header>
@@ -551,20 +648,45 @@ fn MfaStep(st: AuthState, ticket: String, recovery: bool) -> impl IntoView {
                     <Icon name=IconName::Shield class="icon-lg"/>
                 </div>
                 <h1>{t!("auth.mfa.title")}</h1>
-                <p>{if recovery { t!("auth.mfa.recovery_subtitle") } else { t!("auth.mfa.subtitle") }}</p>
+                <p>{subtitle}</p>
             </header>
-            {if recovery {
-                view! { <Input value=code label=t!("auth.mfa.recovery") autocomplete="one-time-code" autofocus=true input_class="code-input" maxlength=32usize/> }.into_any()
-            } else {
-                view! { <Input value=code label=t!("auth.mfa.code") kind="text" autocomplete="one-time-code" autofocus=true input_class="code-input" maxlength=6usize/> }.into_any()
-            }}
+            {webauthn.then(|| view! {
+                <Show
+                    when=move || st.passkeys_here()
+                    fallback=|| view! { <p class="field-hint">{t!("passkey.err.unsupported")}</p> }
+                >
+                    <Button
+                        variant=if codes { Variant::Secondary } else { Variant::Primary }
+                        block=true
+                        size=Size::Lg
+                        icon=IconName::Key
+                        class="passkey-btn"
+                        loading=Signal::derive(move || st.busy.get() && passkey_pending.get())
+                        on_click=move |_| passkey_login(ctx, st, Some(ticket.get_value()), passkey_pending)
+                    >
+                        {t!("auth.passkey.use")}
+                    </Button>
+                </Show>
+            })}
+            {(webauthn && codes).then(|| view! { <Divider label=t!("auth.or").to_string()/> })}
+            {codes.then(|| view! {
+                {if recovery {
+                    view! { <Input value=code label=t!("auth.mfa.recovery") autocomplete="one-time-code" autofocus=true input_class="code-input" maxlength=32usize/> }.into_any()
+                } else {
+                    view! { <Input value=code label=t!("auth.mfa.code") kind="text" autocomplete="one-time-code" autofocus=true input_class="code-input" maxlength=6usize/> }.into_any()
+                }}
+            })}
             <FormError st=st/>
-            <Button submit=true block=true size=Size::Lg loading=st.busy>{t!("auth.mfa.verify")}</Button>
+            {codes.then(|| view! {
+                <Button submit=true block=true size=Size::Lg loading=Signal::derive(move || st.busy.get() && !passkey_pending.get())>{t!("auth.mfa.verify")}</Button>
+            })}
             <div class="row" style="justify-content:space-between">
                 <button type="button" class="btn btn-link" on:click=move |_| st.step.set(Step::Login)>{t!("auth.back")}</button>
-                <button type="button" class="btn btn-link" on:click=move |_| st.step.set(Step::Mfa { ticket: ticket.get_value(), recovery: !recovery })>
-                    {if recovery { t!("auth.mfa.use_totp") } else { t!("auth.mfa.use_recovery") }}
-                </button>
+                {totp.then(|| view! {
+                    <button type="button" class="btn btn-link" on:click=move |_| st.step.set(Step::Mfa { ticket: ticket.get_value(), totp, webauthn, recovery: !recovery })>
+                        {if recovery { t!("auth.mfa.use_totp") } else { t!("auth.mfa.use_recovery") }}
+                    </button>
+                })}
             </div>
         </form>
     }

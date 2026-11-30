@@ -326,11 +326,17 @@ pub fn RichEditor(
     #[prop(optional, into)]
     on_input: Option<Callback<()>>,
     #[prop(optional)] class: &'static str,
+    /// Focus once mounted (caret where the handle's selection is).
+    #[prop(optional)]
+    autofocus: bool,
 ) -> impl IntoView {
     let root = handle.root;
     Effect::new(move |_| {
         if root.get().is_some() {
             handle.render(false);
+            if autofocus {
+                handle.focus();
+            }
         }
     });
     let listener = document_listener("selectionchange", move || {

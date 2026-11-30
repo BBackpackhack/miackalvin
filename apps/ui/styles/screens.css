@@ -200,6 +200,23 @@ button.instance-chip:hover { border-color: var(--accent); background: var(--bg-h
 .qr-box svg { width: 176px; height: 176px; padding: 10px; border-radius: var(--radius-md); background: #fff; flex: none; }
 .recovery-codes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; font-family: var(--stack-code); }
 .recovery-codes code { padding: 6px 10px; border-radius: var(--radius-sm); background: var(--bg-input); text-align: center; }
+/* Passkeys (privacy settings) */
+.passkey-list { gap: var(--sp-2); }
+.passkey-row .dev-icon { flex: none; color: var(--accent); background: var(--accent-soft); }
+.passkey-main { min-width: 0; }
+.passkey-name { font-weight: 650; color: var(--text-heading); }
+.passkey-meta { font-size: 0.8rem; }
+.passkey-actions { gap: 4px; flex: none; }
+.passkey-rename { gap: var(--sp-2); align-items: center; }
+.passkey-rename .field { flex: 1; min-width: 0; }
+.passkey-confirm { gap: var(--sp-3); margin-top: var(--sp-2); padding: var(--sp-3); border-radius: var(--radius-md); border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--border)); }
+.passkey-add { gap: var(--sp-3); align-items: center; flex-wrap: wrap; }
+.passkey-new { gap: var(--sp-3); }
+.passkey-empty { margin: 0; }
+@media (max-width: 560px) {
+  .passkey-row { flex-wrap: wrap; }
+  .passkey-actions { width: 100%; justify-content: flex-end; }
+}
 @media (max-width: 900px) {
   .settings { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .settings-nav { padding: var(--sp-3); justify-content: flex-start; }

@@ -1,15 +1,18 @@
 //! Thread-safe store wrapper with change subscriptions.
 
-use super::{Changes, Store};
+use super::{Changes, Decrypted, LocalMention, Store};
 use miackalvin_proto::gateway::Event;
+use miackalvin_proto::{ChannelId, MessageId};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
 type Callback = Arc<dyn Fn(&Changes) + Send + Sync>;
+type MentionCallback = Arc<dyn Fn(&LocalMention) + Send + Sync>;
 
 struct Inner {
     store: RwLock<Store>,
     subs: Mutex<Vec<(u64, Callback)>>,
+    mention_subs: Mutex<Vec<(u64, MentionCallback)>>,
     next: AtomicU64,
 }
 
@@ -35,10 +38,13 @@ impl Subscription {
 
 impl Drop for Subscription {
     fn drop(&mut self) {
-        if let Some(inner) = self.inner.upgrade()
-            && let Ok(mut subs) = inner.subs.lock()
-        {
-            subs.retain(|(i, _)| *i != self.id);
+        if let Some(inner) = self.inner.upgrade() {
+            if let Ok(mut subs) = inner.subs.lock() {
+                subs.retain(|(i, _)| *i != self.id);
+            }
+            if let Ok(mut subs) = inner.mention_subs.lock() {
+                subs.retain(|(i, _)| *i != self.id);
+            }
         }
     }
 }
@@ -55,6 +61,7 @@ impl SharedStore {
             inner: Arc::new(Inner {
                 store: RwLock::new(store),
                 subs: Mutex::new(Vec::new()),
+                mention_subs: Mutex::new(Vec::new()),
                 next: AtomicU64::new(1),
             }),
         }
@@ -104,6 +111,44 @@ impl SharedStore {
         };
         for cb in subs {
             cb(changes);
+        }
+    }
+
+    /// Store a decryption result ([`Store::store_decrypted`]). A fresh
+    /// mention of the current user found in the plaintext is counted
+    /// locally and reported to [`SharedStore::on_local_mention`] listeners.
+    pub fn record_decrypted(
+        &self,
+        channel: ChannelId,
+        message: MessageId,
+        d: Decrypted,
+    ) -> Option<LocalMention> {
+        let found = self.update(|s| s.store_decrypted(channel, message, d));
+        if let Some(lm) = &found {
+            let subs: Vec<MentionCallback> = match self.inner.mention_subs.lock() {
+                Ok(g) => g.iter().map(|(_, c)| c.clone()).collect(),
+                Err(_) => return found,
+            };
+            for cb in subs {
+                cb(lm);
+            }
+        }
+        found
+    }
+
+    /// Be told about mentions found in decrypted E2EE messages (see
+    /// [`SharedStore::record_decrypted`]). Keep the [`Subscription`] alive.
+    pub fn on_local_mention(
+        &self,
+        f: impl Fn(&LocalMention) + Send + Sync + 'static,
+    ) -> Subscription {
+        let id = self.inner.next.fetch_add(1, Ordering::Relaxed);
+        if let Ok(mut subs) = self.inner.mention_subs.lock() {
+            subs.push((id, Arc::new(f)));
+        }
+        Subscription {
+            id,
+            inner: Arc::downgrade(&self.inner),
         }
     }
 

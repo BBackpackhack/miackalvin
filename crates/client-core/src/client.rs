@@ -124,7 +124,7 @@ impl Client {
             http: http.clone(),
             store: store.clone(),
         });
-        Self {
+        let client = Self {
             inner: Arc::new(Inner {
                 http,
                 store,
@@ -135,7 +135,29 @@ impl Client {
                 next_hook: AtomicU64::new(1),
                 typing_sent: Mutex::new(HashMap::new()),
             }),
-        }
+        };
+        // A mention found in a decrypted E2EE message that the server could
+        // not count: raise the same notification as a server MENTION_CREATE
+        // (event hooks only — the store already counted it locally and
+        // nothing about it is sent to the server).
+        let weak = Arc::downgrade(&client.inner);
+        client
+            .inner
+            .store
+            .on_local_mention(move |lm| {
+                if lm.server_counted {
+                    return;
+                }
+                if let Some(inner) = weak.upgrade() {
+                    Client { inner }.run_hooks(&Event::MentionCreate {
+                        channel_id: lm.channel,
+                        message_id: lm.message,
+                        guild_id: lm.guild,
+                    });
+                }
+            })
+            .forget();
+        client
     }
 
     pub fn http(&self) -> &Http {
@@ -220,6 +242,10 @@ impl Client {
         }
         // MLS envelopes, device lists, membership changes, READY.
         self.inner.e2ee.on_event(&event);
+        self.run_hooks(&event);
+    }
+
+    fn run_hooks(&self, event: &Event) {
         let hooks: Vec<EventHook> = self
             .inner
             .hooks
@@ -227,7 +253,7 @@ impl Client {
             .map(|h| h.iter().map(|(_, f)| f.clone()).collect())
             .unwrap_or_default();
         for h in hooks {
-            h(&event);
+            h(event);
         }
     }
 
@@ -256,9 +282,9 @@ impl Client {
                     Ok(body) => Decrypted::Ok(body),
                     Err(e) => Decrypted::Failed(crate::e2ee::manager::e2ee_message(&e)),
                 };
-                this.inner
-                    .store
-                    .mutate(|s| s.set_decrypted(m.channel_id, m.id, d));
+                // Mentions inside the plaintext are counted locally and
+                // reported through `on_local_mention` (see `Client::new`).
+                this.inner.store.record_decrypted(m.channel_id, m.id, d);
             }
         });
     }
@@ -533,12 +559,15 @@ impl Client {
         let ch = self.inner.store.read(|s| s.channel(channel).cloned());
         let mut plaintext = None;
         if let Some(c) = ch.as_ref().filter(|c| c.e2ee) {
+            let content = std::mem::take(&mut req.content);
             let body = E2eeMessageBody {
-                content: std::mem::take(&mut req.content),
+                // Mentions travel inside the ciphertext only; recipients
+                // detect them locally after decrypting.
+                mentions: crate::mentions::user_mentions(&content),
+                content,
                 // Keys of files uploaded with `upload_attachment`.
                 attachments: self.inner.e2ee.take_attachments(&req.attachments),
                 reply_to: req.reply_to,
-                mentions: vec![],
                 sticker: req.sticker_ids.first().copied(),
                 edit_of: None,
             };
@@ -626,6 +655,7 @@ impl Client {
             ClientError::E2ee("this message hasn't been decrypted on this device".into())
         })?;
         let body = E2eeMessageBody {
+            mentions: crate::mentions::user_mentions(&content),
             content,
             edit_of: Some(message),
             ..previous

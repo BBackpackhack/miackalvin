@@ -55,6 +55,35 @@ pub const EN: super::Table = &[
     ("auth.mfa.use_totp", "Use your authenticator app"),
     ("auth.mfa.verify", "Verify"),
     ("auth.back", "Back"),
+    // passkeys (sign-in)
+    ("auth.passkey.sign_in", "Sign in with a passkey"),
+    ("auth.passkey.use", "Use a passkey"),
+    (
+        "auth.mfa.passkey_subtitle",
+        "Confirm it's you with one of your passkeys.",
+    ),
+    (
+        "auth.mfa.passkey_or_code",
+        "Use one of your passkeys, or enter the 6-digit code from your authenticator app.",
+    ),
+    ("auth.or", "or"),
+    (
+        "passkey.err.unsupported",
+        "Passkeys aren't available here. Use an up-to-date browser on your instance's own web address.",
+    ),
+    (
+        "passkey.err.cancelled",
+        "The passkey prompt was dismissed or timed out.",
+    ),
+    (
+        "passkey.err.registered",
+        "This authenticator already holds a passkey for your account.",
+    ),
+    (
+        "passkey.err.security",
+        "Your browser refused passkeys for this address — the instance's passkey domain may be misconfigured.",
+    ),
+    ("passkey.err.other", "Passkey error: {reason}"),
     // shell
     ("shell.home", "Home"),
     ("shell.add_guild", "Add a server"),
@@ -133,6 +162,10 @@ pub const EN: super::Table = &[
     ("chat.replying_to", "Replying to {name}"),
     ("chat.editing", "Editing message"),
     ("chat.edit_hint", "escape to cancel • enter to save"),
+    ("chat.edit_hint.escape", "escape to"),
+    ("chat.edit_hint.cancel", "cancel"),
+    ("chat.edit_hint.enter", "enter to"),
+    ("chat.edit_hint.save", "save"),
     ("chat.message_placeholder", "Message {target}"),
     (
         "chat.no_permission",
@@ -308,6 +341,44 @@ pub const EN: super::Table = &[
     (
         "privacy.mfa.recovery.body",
         "Each code works once. Store them somewhere safe — they are shown only now.",
+    ),
+    ("privacy.passkeys", "Passkeys"),
+    (
+        "privacy.passkeys.body",
+        "Sign in with your fingerprint, face, screen lock or a security key instead of a password. Passkeys can't be phished or reused on other sites.",
+    ),
+    (
+        "privacy.passkeys.mfa_note",
+        "While you have a passkey, signing in with your password also asks for a passkey (or your authenticator code).",
+    ),
+    ("privacy.passkeys.add", "Add a passkey"),
+    ("privacy.passkeys.name", "Passkey name"),
+    (
+        "privacy.passkeys.name_hint",
+        "So you can tell your passkeys apart, e.g. \"Work laptop\".",
+    ),
+    ("privacy.passkeys.create", "Create passkey"),
+    ("privacy.passkeys.empty", "No passkeys yet."),
+    ("privacy.passkeys.added", "Passkey added."),
+    ("privacy.passkeys.removed", "Passkey removed."),
+    ("privacy.passkeys.renamed", "Passkey renamed."),
+    ("privacy.passkeys.rename", "Rename"),
+    ("privacy.passkeys.remove", "Remove"),
+    (
+        "privacy.passkeys.remove_confirm",
+        "Enter your password to remove “{name}”.",
+    ),
+    ("privacy.passkeys.created", "Added {date}"),
+    ("privacy.passkeys.last_used", "last used {when}"),
+    ("privacy.passkeys.never_used", "not used yet"),
+    ("privacy.passkeys.count", "Passkeys registered: {n}"),
+    (
+        "privacy.passkeys.list_unavailable",
+        "This server can't list or manage passkeys yet.",
+    ),
+    (
+        "privacy.passkeys.unavailable_here",
+        "Passkeys can be added from your instance's web app in a browser that supports them.",
     ),
     // profile
     ("profile.avatar", "Avatar"),

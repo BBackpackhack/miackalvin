@@ -9,9 +9,6 @@
 .admin-settings .settings-nav h4 { line-height: 1.5; }
 /* Long navs overflow: never squash items (the title is overflow:hidden). */
 .admin-settings .settings-nav nav > * { flex-shrink: 0; }
-/* Inputs without a leading icon shouldn't reserve icon space. */
-.admin-settings .input-wrap > .input:first-child,
-.create-channel .input-wrap > .input:first-child { padding-left: 12px; }
 .settings-nav .nav-sub {
   padding: var(--sp-3) 10px 4px;
   font-size: 0.68rem;

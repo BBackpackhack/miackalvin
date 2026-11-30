@@ -11,12 +11,14 @@
 //!   non-GET request carries `X-CSRF-Token` read from the `mk_csrf` cookie.
 
 mod api;
+mod interim;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
 use crate::error::{ClientError, Result};
+pub use interim::{PasskeyInfo, RenamePasskeyRequest};
 use miackalvin_proto::rest::{UploadKind, UploadResponse};
 use miackalvin_proto::{ApiErrorBody, ErrorCode, routes};
 use serde::Serialize;

@@ -472,18 +472,22 @@ html[data-density="compact"] .message:not(.head) .message-body::before { content
 .ac-item .avatar { --size: 24px; }
 .ac-item .ac-sub { margin-left: auto; font-size: 0.78rem; color: var(--text-faint); }
 
-/* Inline edit */
-.inline-edit textarea {
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
+/* Inline edit (the composer's rich editor) */
+.inline-edit { position: relative; }
+.inline-edit .autocomplete { left: 0; right: 0; }
+.xc-inline-box {
   border-radius: var(--radius-md);
   border: 1px solid var(--accent);
   background: var(--bg-input);
-  color: var(--text-heading);
-  resize: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
+.xc-inline-row { display: flex; align-items: flex-end; gap: 4px; padding: 2px 8px; }
+.xc-inline-row .ce-root { max-height: 50vh; padding: 8px 2px; }
+.xc-inline-row .char-count { align-self: center; font-size: 0.75rem; font-variant-numeric: tabular-nums; color: var(--text-faint); padding: 0 4px; }
+.xc-inline-row .char-count.over { color: var(--danger); font-weight: 700; }
 .inline-edit .hint { font-size: 0.75rem; color: var(--text-faint); margin-top: 4px; }
+.inline-edit .hint .btn-link { font-size: inherit; color: var(--text-link); background: none; border: 0; cursor: pointer; }
+.inline-edit .hint .btn-link:hover { text-decoration: underline; }
 
 /* Lightbox */
 .lightbox {

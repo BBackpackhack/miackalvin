@@ -8,6 +8,7 @@ use common::*;
 use miackalvin_client_core::e2ee::{
     E2eeConfig, E2eeManager, E2eeStatus, MemoryCryptoStore, RestoreSecret,
 };
+use miackalvin_client_core::proto::gateway::Event;
 use miackalvin_client_core::proto::models::*;
 use miackalvin_client_core::proto::rest::*;
 use miackalvin_client_core::proto::{ChannelId, DeviceId, MessageId, UserId};
@@ -252,6 +253,58 @@ async fn dm_messages_round_trip_and_server_sees_only_ciphertext() {
         .unwrap();
     bob.sees_text(m1.id, "hello bob (edited)").await;
 
+    // Mentions travel inside the ciphertext only: Bob's client finds his
+    // after decrypting and counts it locally (badge + mention highlight).
+    let bob_id = bob.user_id();
+    let local_pings = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let lp = local_pings.clone();
+    let _hook = bob.client.store().on_local_mention(move |lm| {
+        assert!(
+            lm.server_counted,
+            "the server counts every DM message itself"
+        );
+        lp.fetch_add(1, Ordering::SeqCst);
+    });
+    let ping_text = format!("look <@{bob_id}> 👀");
+    let ping = alice.send(ch, &ping_text).await;
+    bob.sees_text(ping.id, &ping_text).await;
+    eventually("bob's store counts the encrypted mention", || {
+        bob.client.store().read(|s| s.local_mention_count(ch) == 1)
+    })
+    .await;
+    bob.client.store().read(|s| {
+        let m = s.messages(ch).and_then(|w| w.get(ping.id)).unwrap();
+        assert!(s.mentions_me(m), "highlighted as a mention");
+        assert!(s.mention_count(ch) >= 1, "mention badge on the DM");
+        assert!(s.dm_badge().mentions >= 1);
+        assert!(s.total_badge().mentions >= 1);
+        assert!(matches!(
+            s.decrypted(ping.id),
+            Some(Decrypted::Ok(b)) if b.mentions == vec![bob_id]
+        ));
+    });
+    assert_eq!(local_pings.load(Ordering::SeqCst), 1);
+    // Alice's own copy isn't a mention for her.
+    assert_eq!(alice.client.store().read(|s| s.local_mention_count(ch)), 0);
+    // The server stored no mention metadata for it.
+    let (mentions, everyone, ct): (Vec<uuid::Uuid>, bool, Option<Vec<u8>>) = sqlx::query_as(
+        "SELECT mentions, mention_everyone, enc_ciphertext FROM messages WHERE id = $1",
+    )
+    .bind(ping.id.0)
+    .fetch_one(&srv.state.db)
+    .await
+    .unwrap();
+    assert!(mentions.is_empty() && !everyone);
+    let needle = bob_id.to_string();
+    let ct = ct.unwrap();
+    assert!(!ct.windows(needle.len()).any(|w| w == needle.as_bytes()));
+    // Reading the DM clears the local count like the server's.
+    bob.client.ack(ch).await.unwrap();
+    bob.client.store().read(|s| {
+        assert_eq!(s.local_mention_count(ch), 0);
+        assert_eq!(s.mention_count(ch), 0);
+    });
+
     // History reload: fetched from the server again, shown from the cache.
     bob.client.load_latest(ch).await.unwrap();
     bob.sees_text(m2.id, "hi alice").await;
@@ -293,6 +346,100 @@ async fn dm_messages_round_trip_and_server_sees_only_ciphertext() {
         .await
         .unwrap_err();
     assert_eq!(err.status(), Some(400));
+}
+
+/// In an encrypted guild channel the server can't count mentions at all:
+/// the badge comes from Bob's client alone, which also raises the usual
+/// MENTION_CREATE notification locally.
+#[tokio::test]
+async fn mentions_in_encrypted_guild_channels_are_counted_locally() {
+    let srv = TestServer::start().await;
+    let mut devs = users(&srv, &["alice", "bob"]).await;
+    let bob = devs.pop().unwrap();
+    let alice = devs.pop().unwrap();
+    let guild = alice
+        .client
+        .store()
+        .read(|s| s.guilds().next().map(|g| g.guild.id))
+        .unwrap();
+    let ch = alice
+        .client
+        .http()
+        .create_channel(
+            guild,
+            &CreateChannelRequest {
+                name: "vault".into(),
+                kind: ChannelKind::Text,
+                topic: None,
+                parent_id: None,
+                position: None,
+                nsfw: false,
+                e2ee: true,
+                overwrites: vec![],
+                bitrate: None,
+                user_limit: None,
+                slowmode_secs: 0,
+                available_tags: vec![],
+            },
+        )
+        .await
+        .unwrap()
+        .id;
+    for d in [&alice, &bob] {
+        eventually("the channel reaches both", || {
+            d.client.store().read(|s| s.channel(ch).is_some())
+        })
+        .await;
+        d.client.ensure_loaded(ch).await.unwrap();
+    }
+    alice.member_of(ch).await;
+    bob.member_of(ch).await;
+
+    let notified = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let n = notified.clone();
+    let _hook = bob.client.on_event(move |ev| {
+        if matches!(ev, Event::MentionCreate { channel_id, .. } if *channel_id == ch) {
+            n.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+
+    let quiet = alice.send(ch, "just chatting").await;
+    bob.sees_text(quiet.id, "just chatting").await;
+    let text = format!("<@{}> the vault is open", bob.user_id());
+    let ping = alice.send(ch, &text).await;
+    bob.sees_text(ping.id, &text).await;
+    eventually("bob's mention badge", || {
+        bob.client.store().read(|s| s.mention_count(ch) == 1)
+    })
+    .await;
+    bob.client.store().read(|s| {
+        assert_eq!(s.local_mention_count(ch), 1);
+        assert_eq!(s.guild_badge(guild).mentions, 1);
+        let quiet = s.messages(ch).and_then(|w| w.get(quiet.id)).unwrap();
+        assert!(!s.mentions_me(quiet));
+    });
+    assert_eq!(
+        notified.load(Ordering::SeqCst),
+        1,
+        "local notification raised"
+    );
+    // The server knows nothing about it.
+    let server: Option<i32> = sqlx::query_scalar(
+        "SELECT mention_count FROM read_states WHERE user_id = $1 AND channel_id = $2",
+    )
+    .bind(bob.user_id().0)
+    .bind(ch.0)
+    .fetch_optional(&srv.state.db)
+    .await
+    .unwrap();
+    assert_eq!(server.unwrap_or(0), 0);
+
+    bob.client.ack(ch).await.unwrap();
+    assert_eq!(bob.client.store().read(|s| s.mention_count(ch)), 0);
+    assert_eq!(
+        bob.client.store().read(|s| s.guild_badge(guild).mentions),
+        0
+    );
 }
 
 // ─── (b) ──────────────────────────────────────────────────────────────────

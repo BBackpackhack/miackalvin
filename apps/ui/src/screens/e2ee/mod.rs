@@ -102,11 +102,15 @@ pub fn view(ctx: &AppCtx) -> E2eeView {
 }
 
 thread_local! {
-    static VERIFY: RwSignal<Option<UserId>> = RwSignal::new(None);
+    // Owner-independent: an arena `RwSignal` created here belonged to the
+    // first shell and was disposed on sign-out, so signing in again in the
+    // same page panicked when the overlay host read it.
+    static VERIFY: ArcRwSignal<Option<UserId>> = ArcRwSignal::new(None);
 }
 
+/// A handle owned by the calling component, sharing the global state.
 fn verify_target() -> RwSignal<Option<UserId>> {
-    VERIFY.with(|v| *v)
+    VERIFY.with(|v| RwSignal::from(v.clone()))
 }
 
 /// Open the verification dialog for `user`.

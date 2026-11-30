@@ -745,3 +745,265 @@ fn pending_members_are_read_only() {
     f.store.apply(&Event::MemberUpdate(me));
     assert!(f.store.can_send(f.general));
 }
+
+// ── local (E2EE) mentions ─────────────────────────────────────────────────
+
+fn encrypted(channel: ChannelId, guild: Option<GuildId>, author: &User) -> Message {
+    let mut m = message(channel, GuildId::new(), author, "");
+    m.guild_id = guild;
+    m.encrypted = Some(EncryptedPayload {
+        group_id: vec![1].into(),
+        epoch: 0,
+        ciphertext: vec![2].into(),
+        sender_device: DeviceId::new(),
+    });
+    m
+}
+
+fn body(content: &str, mentions: Vec<UserId>) -> Decrypted {
+    Decrypted::Ok(E2eeMessageBody {
+        content: content.into(),
+        attachments: vec![],
+        reply_to: None,
+        mentions,
+        sticker: None,
+        edit_of: None,
+    })
+}
+
+/// An E2EE text channel in the fixture guild.
+fn e2ee_channel(f: &mut Fixture) -> ChannelId {
+    let mut c = channel(Some(f.guild), "vault", ChannelKind::Text, 5);
+    c.e2ee = true;
+    let id = c.id;
+    f.store.apply(&Event::ChannelCreate(c));
+    id
+}
+
+#[test]
+fn local_mentions_in_encrypted_guild_channels() {
+    let mut f = fixture();
+    let vault = e2ee_channel(&mut f);
+    let m = encrypted(vault, Some(f.guild), &f.owner);
+    let mid = m.id;
+    f.store.apply(&Event::MessageCreate(Box::new(m.clone())));
+    assert_eq!(f.store.mention_count(vault), 0);
+    assert!(!f.store.mentions_me(&m), "not decrypted yet");
+
+    let before = f.store.version(Slices::READ_STATES);
+    let (found, ch) = f
+        .store
+        .store_decrypted(vault, mid, body("hey you", vec![f.me.id]));
+    let lm = found.expect("mention detected");
+    assert_eq!(lm.channel, vault);
+    assert_eq!(lm.message, mid);
+    assert_eq!(lm.guild, Some(f.guild));
+    assert!(!lm.server_counted, "the server can't see it");
+    assert!(ch.contains(Slices::READ_STATES));
+    assert!(f.store.version(Slices::READ_STATES) > before);
+    assert!(f.store.mentions_me(&m));
+    assert_eq!(f.store.local_mention_count(vault), 1);
+    assert_eq!(f.store.mention_count(vault), 1);
+    assert_eq!(f.store.guild_badge(f.guild).mentions, 1);
+    assert_eq!(f.store.total_badge().mentions, 1);
+
+    // Decrypting again (cache restore, history reload) doesn't count twice.
+    let (again, _) = f
+        .store
+        .store_decrypted(vault, mid, body("hey you", vec![f.me.id]));
+    assert!(again.is_none());
+    assert_eq!(f.store.mention_count(vault), 1);
+
+    // A `<@id>` token in the text counts even without the mentions list
+    // (older clients).
+    let m2 = encrypted(vault, Some(f.guild), &f.owner);
+    f.store.apply(&Event::MessageCreate(Box::new(m2.clone())));
+    let text = format!("ping <@{}>", f.me.id);
+    assert!(
+        f.store
+            .store_decrypted(vault, m2.id, body(&text, vec![]))
+            .0
+            .is_some()
+    );
+    assert_eq!(f.store.mention_count(vault), 2);
+
+    // Reading the channel clears them (like the server's counter).
+    let ch = f.store.mark_read(vault, m2.id);
+    assert!(ch.contains(Slices::READ_STATES));
+    assert_eq!(f.store.local_mention_count(vault), 0);
+    assert_eq!(f.store.mention_count(vault), 0);
+    assert_eq!(f.store.guild_badge(f.guild).mentions, 0);
+    // Still highlighted once read.
+    assert!(f.store.mentions_me(&m));
+}
+
+#[test]
+fn local_mentions_skip_own_edited_silent_read_and_unrelated() {
+    let mut f = fixture();
+    let vault = e2ee_channel(&mut f);
+    let me_in = |f: &Fixture| body("hi", vec![f.me.id]);
+
+    // our own message
+    let mine = encrypted(vault, Some(f.guild), &f.me);
+    f.store.apply(&Event::MessageCreate(Box::new(mine.clone())));
+    assert!(
+        f.store
+            .store_decrypted(vault, mine.id, me_in(&f))
+            .0
+            .is_none()
+    );
+
+    // edits never notify (like the server)
+    let mut edited = encrypted(vault, Some(f.guild), &f.owner);
+    edited.edited_at = Some(chrono::Utc::now());
+    f.store
+        .apply(&Event::MessageCreate(Box::new(edited.clone())));
+    assert!(
+        f.store
+            .store_decrypted(vault, edited.id, me_in(&f))
+            .0
+            .is_none()
+    );
+    assert!(f.store.mentions_me(&edited), "but it is highlighted");
+
+    // @silent
+    let mut silent = encrypted(vault, Some(f.guild), &f.owner);
+    silent.flags = MessageFlags::SILENT;
+    f.store
+        .apply(&Event::MessageCreate(Box::new(silent.clone())));
+    assert!(
+        f.store
+            .store_decrypted(vault, silent.id, me_in(&f))
+            .0
+            .is_none()
+    );
+
+    // someone else is mentioned; @everyone in a guild E2EE channel can't be
+    // authorised client-side, so it isn't a mention either
+    let other = encrypted(vault, Some(f.guild), &f.owner);
+    f.store
+        .apply(&Event::MessageCreate(Box::new(other.clone())));
+    let text = format!("<@{}> @everyone", f.owner.id);
+    assert!(
+        f.store
+            .store_decrypted(vault, other.id, body(&text, vec![f.owner.id]))
+            .0
+            .is_none()
+    );
+    assert!(!f.store.mentions_me(&other));
+
+    // already read (history loaded below the read marker)
+    let old = encrypted(vault, Some(f.guild), &f.owner);
+    f.store.apply(&Event::MessageCreate(Box::new(old.clone())));
+    f.store.mark_read(vault, old.id);
+    assert!(
+        f.store
+            .store_decrypted(vault, old.id, me_in(&f))
+            .0
+            .is_none()
+    );
+
+    // decryption failures obviously aren't
+    let failed = encrypted(vault, Some(f.guild), &f.owner);
+    f.store
+        .apply(&Event::MessageCreate(Box::new(failed.clone())));
+    assert!(
+        f.store
+            .store_decrypted(vault, failed.id, Decrypted::Failed("nope".into()))
+            .0
+            .is_none()
+    );
+    assert_eq!(f.store.mention_count(vault), 0);
+}
+
+#[test]
+fn local_mentions_merge_with_server_counts_in_dms() {
+    let mut f = fixture();
+    let mut dm = channel(None, "", ChannelKind::Dm, 0);
+    dm.recipients = vec![f.owner.clone()];
+    dm.e2ee = true;
+    let dm_id = dm.id;
+    f.store.apply(&Event::ChannelCreate(dm));
+    let m = encrypted(dm_id, None, &f.owner);
+    f.store.apply(&Event::MessageCreate(Box::new(m.clone())));
+    // The server counts every DM message as a mention on its own.
+    f.store.apply(&Event::MentionCreate {
+        channel_id: dm_id,
+        message_id: m.id,
+        guild_id: None,
+    });
+    let (found, _) = f
+        .store
+        .store_decrypted(dm_id, m.id, body("hi", vec![f.me.id]));
+    assert!(found.expect("mention").server_counted);
+    assert_eq!(f.store.local_mention_count(dm_id), 1);
+    assert_eq!(f.store.mention_count(dm_id), 1, "not counted twice");
+    assert_eq!(f.store.dm_badge().mentions, 1);
+    // Another device read the DM: the server state prunes local mentions.
+    f.store.apply(&Event::ReadStateUpdate(ReadState {
+        channel_id: dm_id,
+        last_read_message_id: Some(m.id),
+        mention_count: 0,
+    }));
+    assert_eq!(f.store.local_mention_count(dm_id), 0);
+    assert_eq!(f.store.mention_count(dm_id), 0);
+}
+
+#[test]
+fn everyone_mentions_in_encrypted_group_dms() {
+    let mut f = fixture();
+    let mut g = channel(None, "crew", ChannelKind::GroupDm, 0);
+    g.recipients = vec![f.owner.clone()];
+    g.e2ee = true;
+    let gid = g.id;
+    f.store.apply(&Event::ChannelCreate(g));
+    let m = encrypted(gid, None, &f.owner);
+    f.store.apply(&Event::MessageCreate(Box::new(m.clone())));
+    assert!(
+        f.store
+            .store_decrypted(gid, m.id, body("@here standup!", vec![]))
+            .0
+            .is_some()
+    );
+    assert!(f.store.mentions_me(&m));
+    // Deleting the message drops its mention.
+    f.store.apply(&Event::MessageDelete {
+        channel_id: gid,
+        message_id: m.id,
+    });
+    assert_eq!(f.store.local_mention_count(gid), 0);
+}
+
+#[test]
+fn local_mentions_survive_resync_and_reach_listeners() {
+    let f = fixture();
+    let (guild, me, owner) = (f.guild, f.me.clone(), f.owner.clone());
+    let shared = SharedStore::new(f.store);
+    let mut c = channel(Some(guild), "vault", ChannelKind::Text, 5);
+    c.e2ee = true;
+    let vault = c.id;
+    shared.apply(&Event::ChannelCreate(c));
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let s2 = seen.clone();
+    let _sub = shared.on_local_mention(move |lm| s2.lock().unwrap().push(*lm));
+    let m = encrypted(vault, Some(guild), &owner);
+    shared.apply(&Event::MessageCreate(Box::new(m.clone())));
+    let found = shared.record_decrypted(vault, m.id, body("yo", vec![me.id]));
+    assert!(found.is_some());
+    assert_eq!(seen.lock().unwrap().as_slice(), &[found.unwrap()]);
+    // A reconnect's READY replaces server read states but keeps ours.
+    let ready = Ready {
+        session_id: "s2".into(),
+        user: current(&me),
+        guilds: vec![],
+        private_channels: vec![],
+        read_states: vec![],
+        relationships: vec![],
+        presences: vec![],
+        settings: UserSettings::default(),
+        instance: instance(),
+        device_id: None,
+    };
+    shared.apply(&Event::Ready(Box::new(ready)));
+    assert_eq!(shared.read(|s| s.local_mention_count(vault)), 1);
+}

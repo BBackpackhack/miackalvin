@@ -374,11 +374,66 @@ impl Store {
         }
     }
 
+    /// Mentions badge: the server's count plus mentions found locally in
+    /// encrypted messages that the server could not have counted.
     pub fn mention_count(&self, channel: ChannelId) -> u32 {
-        self.read_states
+        let server = self
+            .read_states
             .get(&channel)
             .map(|r| r.mention_count)
-            .unwrap_or(0)
+            .unwrap_or(0);
+        server.saturating_add(self.unread_local_mentions(channel, false))
+    }
+
+    /// Unread mentions of us found in decrypted E2EE messages of `channel`
+    /// (including ones the server also counted, e.g. in DMs).
+    pub fn local_mention_count(&self, channel: ChannelId) -> u32 {
+        self.unread_local_mentions(channel, true)
+    }
+
+    fn unread_local_mentions(&self, channel: ChannelId, include_server_counted: bool) -> u32 {
+        let Some(l) = self.local_mentions.get(&channel) else {
+            return 0;
+        };
+        let read = self.last_read(channel);
+        l.iter()
+            .filter(|(id, server)| {
+                read.is_none_or(|r| **id > r) && (include_server_counted || !**server)
+            })
+            .count() as u32
+    }
+
+    /// Whether a message mentions the current user (highlighting). For
+    /// encrypted messages this looks at the decrypted body: the mentioned
+    /// ids it carries, `<@id>` tokens in its text, and `@everyone` / `@here`
+    /// in group DMs.
+    pub fn mentions_me(&self, m: &Message) -> bool {
+        let Some(me) = self.me.as_ref().map(|u| u.profile.user.id) else {
+            return false;
+        };
+        let my_roles = m
+            .guild_id
+            .and_then(|g| self.guilds.get(&g))
+            .map(|g| g.me.roles.as_slice())
+            .unwrap_or_default();
+        if m.mentions.contains(&me)
+            || m.mention_everyone
+            || m.mention_roles.iter().any(|r| my_roles.contains(r))
+        {
+            return true;
+        }
+        match (self.decrypted.get(&m.id), self.channels.get(&m.channel_id)) {
+            (Some(Decrypted::Ok(body)), Some(c)) if m.encrypted.is_some() => {
+                self.body_mentions_me(c, body, me)
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn body_mentions_me(&self, c: &Channel, body: &E2eeMessageBody, me: UserId) -> bool {
+        body.mentions.contains(&me)
+            || crate::mentions::user_mentions(&body.content).contains(&me)
+            || (c.kind == ChannelKind::GroupDm && crate::mentions::mentions_everyone(&body.content))
     }
 
     pub fn channel_badge(&self, channel: ChannelId) -> Badge {

@@ -1,4 +1,5 @@
-//! Privacy & Safety: signed-in devices and two-factor authentication.
+//! Privacy & Safety: encryption, passkeys, two-factor authentication and
+//! signed-in devices.
 
 use crate::components::*;
 use crate::logic::dates;
@@ -16,6 +17,7 @@ pub fn PrivacySettings() -> impl IntoView {
         <h1>{t!("settings.privacy")}</h1>
         // e2ee: devices, security key, recovery
         <crate::screens::e2ee::EncryptionSettings/>
+        <super::passkeys::Passkeys/>
         <TwoFactor/>
         <Sessions/>
     }

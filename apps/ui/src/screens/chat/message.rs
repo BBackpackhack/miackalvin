@@ -196,7 +196,7 @@ fn UserMessage(
                 ctx.toaster.success(t!("common.copied"));
             }),
         ];
-        if mine {
+        if mine && !encrypted {
             entries.insert(
                 1,
                 MenuEntry::item(t!("chat.edit"), IconName::Pencil, move || {
@@ -260,8 +260,9 @@ fn UserMessage(
                         </div>
                     }
                 })}
-                {move || if editing() {
-                    view! { <InlineEditor channel=channel message=id initial=content.clone()/> }.into_any()
+                {move || if editing() && !encrypted {
+                    // composer workstream: the rich editor (E2EE edits are re-encrypted by the client).
+                    view! { <super::composer::MessageEditor channel=channel message=id initial=content.clone()/> }.into_any()
                 } else {
                     let c = content.clone();
                     view! {
@@ -317,7 +318,7 @@ fn UserMessage(
                 <div class="message-toolbar" role="toolbar" aria-label="Message actions">
                     {can_react.then(|| view! { <IconButton icon=IconName::Smile label=t!("chat.react") on_click=react_menu/> })}
                     <IconButton icon=IconName::Reply label=t!("chat.reply") on_click=reply/>
-                    {mine.then(|| view! { <IconButton icon=IconName::Pencil label=t!("chat.edit") on_click=move |_| ctx.ui.editing.set(Some(id))/> })}
+                    {(mine && !encrypted).then(|| view! { <IconButton icon=IconName::Pencil label=t!("chat.edit") on_click=move |_| ctx.ui.editing.set(Some(id))/> })}
                     {(mine || can_manage).then(|| view! { <IconButton icon=IconName::Trash label=t!("chat.delete") danger=true on_click=move |_| delete()/> })}
                     <IconButton icon=IconName::More label=t!("chat.more") on_click=more_menu/>
                 </div>
@@ -361,52 +362,6 @@ fn ReplyPreview(msg: Message) -> impl IntoView {
             <Avatar name=name.clone() src=avatar size=16 hue=format::hue_of(&msg.author.id.0)/>
             <span class="reply-author">{name}</span>
             <span class="reply-text">{text}</span>
-        </div>
-    }
-}
-
-#[component]
-fn InlineEditor(
-    channel: ChannelId,
-    message: miackalvin_proto::MessageId,
-    initial: String,
-) -> impl IntoView {
-    let ctx = use_app();
-    let value = RwSignal::new(initial);
-    let node = NodeRef::<leptos::html::Textarea>::new();
-    Effect::new(move |_| {
-        if let Some(el) = node.get() {
-            let _ = el.focus();
-            let len = el.value().len() as u32;
-            let _ = el.set_selection_range(len, len);
-        }
-    });
-    let save = move || {
-        let content = value.get_untracked();
-        ctx.ui.editing.set(None);
-        if content.trim().is_empty() {
-            return;
-        }
-        ctx.spawn("Couldn't edit message", move |c| async move {
-            c.edit_message(channel, message, content).await.map(|_| ())
-        });
-    };
-    view! {
-        <div class="inline-edit">
-            <textarea
-                node_ref=node
-                aria-label=t!("chat.editing")
-                prop:value=move || value.get()
-                on:input=move |ev| value.set(event_target_value(&ev))
-                on:keydown=move |ev: web_sys::KeyboardEvent| {
-                    match ev.key().as_str() {
-                        "Enter" if !ev.shift_key() => { ev.prevent_default(); save(); }
-                        "Escape" => { ev.prevent_default(); ev.stop_propagation(); ctx.ui.editing.set(None); }
-                        _ => {}
-                    }
-                }
-            ></textarea>
-            <div class="hint">{t!("chat.edit_hint")}</div>
         </div>
     }
 }

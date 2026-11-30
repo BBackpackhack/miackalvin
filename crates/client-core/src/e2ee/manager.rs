@@ -909,6 +909,7 @@ impl E2eeManager {
         st.last_welcome_fetch = now;
         let welcomes = self.http()?.welcomes().await?;
         let mut joined = Vec::new();
+        let mut acks = Vec::new();
         for env in welcomes {
             let Ok(ch) = channel_from_group_id(env.group_id.as_slice()) else {
                 continue;
@@ -917,12 +918,17 @@ impl E2eeManager {
                 continue;
             }
             match self.apply_locked(st, &env).await {
-                Ok(Processed::Joined(j)) => joined.push(j.channel_id),
+                Ok(Processed::Joined(j)) => {
+                    joined.push(j.channel_id);
+                    acks.push((ch, env.seq));
+                }
                 Ok(_) => {}
                 Err(e) => tracing::warn!(%e, channel = %ch, "welcome rejected"),
             }
         }
         self.persist_locked(st).await?;
+        // Only once the joined groups are persisted.
+        self.ack_welcomes(acks);
         for ch in &joined {
             st.group_errors.remove(ch);
             if let Err(e) = self.sync_locked(st, *ch).await {
@@ -933,6 +939,25 @@ impl E2eeManager {
             let _ = self.top_up_locked(st).await;
         }
         Ok(joined)
+    }
+
+    /// Best effort: tell the server this device has processed (and
+    /// persisted) these welcomes so it can drop them. Servers without the
+    /// route answer 404/405, which is ignored.
+    fn ack_welcomes(&self, acks: Vec<(ChannelId, u64)>) {
+        if acks.is_empty() {
+            return;
+        }
+        let Ok(http) = self.http() else { return };
+        platform::spawn(async move {
+            for (channel, seq) in acks {
+                if let Err(e) = http.ack_welcome(channel, seq).await
+                    && !matches!(e.status(), Some(404 | 405))
+                {
+                    tracing::debug!(%e, %channel, seq, "acknowledging welcome failed");
+                }
+            }
+        });
     }
 
     async fn post_welcome(&self, channel: ChannelId, welcome: &PostMlsRequest) {
@@ -1347,7 +1372,9 @@ impl E2eeManager {
                         Ok(Processed::Joined(_)) => {
                             joined = true;
                             st.group_errors.remove(&channel);
-                            let _ = self.persist_locked(&mut st).await;
+                            if self.persist_locked(&mut st).await.is_ok() {
+                                self.ack_welcomes(vec![(channel, env.seq)]);
+                            }
                             if let Err(e) = self.sync_locked(&mut st, channel).await {
                                 tracing::warn!(%e, %channel, "catch-up after welcome failed");
                             }
@@ -1637,7 +1664,7 @@ impl E2eeManager {
                 Ok(b) => Decrypted::Ok(b),
                 Err(e) => Decrypted::Failed(e2ee_message(&e)),
             };
-            ctx.store.mutate(|s| s.set_decrypted(channel, m.id, d));
+            ctx.store.record_decrypted(channel, m.id, d);
         }
     }
 
@@ -1661,7 +1688,7 @@ impl E2eeManager {
                 Ok(b) => Decrypted::Ok(b),
                 Err(e) => Decrypted::Failed(e2ee_message(&e)),
             };
-            ctx.store.mutate(|s| s.set_decrypted(m.channel_id, m.id, d));
+            ctx.store.record_decrypted(m.channel_id, m.id, d);
         }
     }
 

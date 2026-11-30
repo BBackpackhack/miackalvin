@@ -15,6 +15,7 @@
 //! * [`logic`] — pure, unit-tested helpers (grouping, dates, fuzzy, mentions…)
 //! * [`i18n`] — string tables and the `t!` macro
 //! * [`platform`] — DOM / desktop-shell helpers
+//! * [`webauthn`] — passkey ceremonies (`navigator.credentials`)
 
 pub mod app;
 pub mod components;
@@ -27,6 +28,7 @@ pub mod screens;
 pub mod state;
 pub mod theme;
 pub mod voice;
+pub mod webauthn;
 
 /// Mount the app into `<body>` (wasm entry point).
 pub fn start() {

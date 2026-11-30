@@ -3,6 +3,7 @@
 mod account;
 mod appearance;
 mod other;
+mod passkeys;
 mod privacy;
 mod profile;
 // voice: Voice & Video settings

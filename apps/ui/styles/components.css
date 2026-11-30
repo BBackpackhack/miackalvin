@@ -111,7 +111,8 @@
 }
 .input-wrap { position: relative; display: flex; align-items: center; }
 .input-wrap > .icon { position: absolute; left: 10px; color: var(--text-faint); pointer-events: none; }
-.input-wrap > .input { padding-left: 36px; }
+/* Only inputs with a leading icon reserve room for it. */
+.input-wrap > .icon ~ .input { padding-left: 36px; }
 .input-wrap > .input-suffix { position: absolute; right: 6px; }
 .textarea { resize: vertical; min-height: 84px; line-height: 1.45; }
 .select {
@@ -333,15 +334,22 @@
 .menu-item .menu-hint { margin-left: auto; font-size: 0.75rem; opacity: 0.7; }
 .menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }
 
-/* Tooltip (CSS-only; label comes from data-tooltip) */
+/* Tooltip (CSS-only; label comes from data-tooltip).
+ * The bubble only exists while it is shown, so idle tooltips never widen a
+ * scroll container (they used to add horizontal scroll at phone width for
+ * buttons at the right edge of headers). Near a viewport edge the app sets
+ * data-tooltip-align="start"/"end" on hover/focus (see app.rs) so the
+ * bubble is anchored to the element's edge instead of centred on it. */
 [data-tooltip] { position: relative; }
-[data-tooltip]::after {
+[data-tooltip]:is(:hover, :focus-visible)::after {
   content: attr(data-tooltip);
   position: absolute;
   z-index: 400;
   left: 50%;
   bottom: calc(100% + 8px);
-  transform: translate(-50%, 4px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
   padding: 6px 10px;
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--bg-app) 92%, #000);
@@ -349,16 +357,24 @@
   font-size: 0.8rem;
   font-weight: 600;
   line-height: 1.2;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
   box-shadow: var(--shadow-md);
-  opacity: 0;
   pointer-events: none;
-  transition: opacity var(--motion-fast), transform var(--motion-fast) var(--ease-out);
+  animation: tooltip-in var(--motion-fast) var(--ease-out) 250ms both;
 }
-[data-tooltip]:hover::after, [data-tooltip]:focus-visible::after { opacity: 1; transform: translate(-50%, 0); transition-delay: 250ms; }
-[data-tooltip-pos="right"]::after { left: calc(100% + 12px); bottom: auto; top: 50%; transform: translate(-4px, -50%); }
-[data-tooltip-pos="right"]:hover::after, [data-tooltip-pos="right"]:focus-visible::after { transform: translate(0, -50%); transition-delay: 0ms; }
-[data-tooltip-pos="bottom"]::after { bottom: auto; top: calc(100% + 8px); transform: translate(-50%, -4px); }
+[data-tooltip-pos="right"]:is(:hover, :focus-visible)::after {
+  left: calc(100% + 12px);
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%);
+  animation-delay: 0ms;
+}
+[data-tooltip-pos="bottom"]:is(:hover, :focus-visible)::after { bottom: auto; top: calc(100% + 8px); }
+[data-tooltip-align="end"]:not([data-tooltip-pos="right"]):is(:hover, :focus-visible)::after { left: auto; right: 0; transform: none; }
+[data-tooltip-align="start"]:not([data-tooltip-pos="right"]):is(:hover, :focus-visible)::after { left: 0; transform: none; }
+@keyframes tooltip-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* Toasts */
 .toasts {
