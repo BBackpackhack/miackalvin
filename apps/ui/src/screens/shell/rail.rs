@@ -57,7 +57,8 @@ pub fn GuildRail() -> impl IntoView {
                 }}
             </For>
             <RailAction icon=IconName::Plus label=t!("shell.add_guild") on_click=move || ctx.ui.modal.set(Some(ModalKind::CreateGuild))/>
-            <RailAction icon=IconName::Compass label=t!("shell.discover") on_click=move || ctx.ui.modal.set(Some(ModalKind::JoinGuild(None)))/>
+            // community: full discovery page
+            <RailAction icon=IconName::Compass label=t!("shell.discover") on_click=crate::screens::community::open_discovery/>
         </nav>
     }
 }

@@ -63,6 +63,8 @@ so `cargo build/clippy --workspace` work without a wasm toolchain.
 | `src/screens/chat/` | Chat header, windowed message list, message rendering (replies, attachments, embeds, reactions, polls, stickers, system messages, pending/failed), composer (uploads, autocomplete, edit-last) |
 | `src/screens/modals/` | Overlay host, create/join/invite/leave guild, profile popout & modal, command palette, shortcuts, lightbox |
 | `src/screens/settings/` | Account, Profile editor (live preview), Privacy (sessions, 2FA + QR), Appearance (themes, editor, import/export), Accessibility, Voice & Video (`voice.rs`: devices, mic test, sensitivity, PTT keybind, camera preview), Notifications, Keybinds, Language |
+| `src/screens/settings/` | Account, Profile editor (live preview), Privacy (sessions, 2FA + QR), Appearance (themes, editor, import/export), Accessibility, Voice, Notifications, Keybinds, Language |
+| `src/screens/community/` | Search (filter language + results), inbox, pins, threads (panel/browser), forums, announcement follow/publish, scheduled events, discovery, onboarding, group DMs, reports, context menus, internal links — wired into shared screens through one-line `// community:` hooks; styles in `styles/community.css`, pure logic in `src/logic/community_*.rs` |
 | `src/theme/` | Theme engine (`Appearance` → CSS vars), 8 built-in themes, colour/contrast maths |
 | `src/render/` | `render_markdown(content) -> AnyView` — interim tokenizer; swap point for `miackalvin-markdown` |
 | `src/effects/` | Profile effect renderers (particles canvas, gradient, overlay) |

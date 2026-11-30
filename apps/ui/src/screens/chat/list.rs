@@ -39,6 +39,9 @@ fn fingerprint(m: &miackalvin_proto::models::Message, extra: u64) -> u64 {
     }
     m.embeds.len().hash(&mut h);
     m.attachments.len().hash(&mut h);
+    // community: re-render when a thread is attached or the message is published
+    m.thread_id.hash(&mut h);
+    m.flags.bits().hash(&mut h);
     extra.hash(&mut h);
     h.finish()
 }
@@ -190,16 +193,25 @@ pub fn MessageList(channel: ChannelId) -> impl IntoView {
         model.track();
         if let Some(id) = ctx.ui.highlight.get() {
             request_animation_frame(move || {
-                if let Some(el) = crate::platform::document()
-                    .and_then(|d| d.get_element_by_id(&format!("msg-{id}")))
-                {
+                let found = crate::platform::document()
+                    .and_then(|d| d.get_element_by_id(&format!("msg-{id}")));
+                // community: a thread panel list can sit beside this one; only
+                // the list that contains the message reacts.
+                let mine = found.as_ref().is_some_and(|el| {
+                    scroller
+                        .get_untracked()
+                        .is_some_and(|s| s.contains(Some(el.as_ref())))
+                });
+                if let Some(el) = found.as_ref().filter(|_| mine) {
                     let opts = web_sys::ScrollIntoViewOptions::new();
                     opts.set_block(web_sys::ScrollLogicalPosition::Center);
                     el.scroll_into_view_with_scroll_into_view_options(&opts);
                     let _ = el.class_list().add_1("highlight");
                     at_bottom.set(false);
                 }
-                ctx.ui.highlight.set(None);
+                if mine || found.is_none() {
+                    ctx.ui.highlight.set(None);
+                }
             });
         }
     });

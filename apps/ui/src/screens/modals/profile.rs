@@ -235,6 +235,8 @@ pub fn ProfileCard(
                                     }/>
                                 })}
                                 {(friend == Some(RelationshipKind::Friend)).then(|| view! { <span class="pill-tag"><Icon name=IconName::Users class="icon-xs"/>"Friend"</span> })}
+                                // community: block/unblock, accept, more (report, copy id)
+                                <crate::screens::community::social::ProfileExtraActions user=id/>
                             </div>
                         }.into_any()
                     }

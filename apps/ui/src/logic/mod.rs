@@ -10,3 +10,8 @@ pub mod qr;
 pub mod voice_layout;
 pub mod voice_media;
 pub mod voice_settings;
+// ── community (search, links, forum, events) ──
+pub mod community_events;
+pub mod community_forum;
+pub mod community_links;
+pub mod community_search;

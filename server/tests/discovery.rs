@@ -101,3 +101,42 @@ async fn only_discoverable_guilds_are_listed() {
         401
     );
 }
+
+#[tokio::test]
+async fn discoverable_guilds_can_be_joined_by_id() {
+    let srv = TestServer::start().await;
+    let alice = srv.user("alice").await;
+    let bob = srv.user("bob").await;
+    let public = guild(&alice, "Open Hall").await;
+    let private = guild(&alice, "Back Room").await;
+    sqlx::query("UPDATE guilds SET discoverable = TRUE WHERE id = $1")
+        .bind(public.guild.id.0)
+        .execute(&srv.state.db)
+        .await
+        .unwrap();
+
+    let preview: Invite = bob.get(routes::INVITE, &[&public.guild.id]).await.unwrap();
+    assert_eq!(preview.guild.id, public.guild.id);
+    let joined: GuildFull = bob
+        .post_empty(routes::INVITE, &[&public.guild.id])
+        .await
+        .unwrap();
+    assert_eq!(joined.guild.id, public.guild.id);
+    assert_eq!(joined.guild.member_count, 2);
+
+    // Not discoverable: the id is not an invite.
+    assert_eq!(
+        status(
+            bob.post_empty::<GuildFull>(routes::INVITE, &[&private.guild.id])
+                .await
+        ),
+        400
+    );
+    assert_eq!(
+        status(
+            bob.get::<Invite>(routes::INVITE, &[&private.guild.id])
+                .await
+        ),
+        400
+    );
+}

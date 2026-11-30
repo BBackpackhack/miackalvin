@@ -110,6 +110,8 @@ pub fn GuildSidebar(guild: GuildId) -> impl IntoView {
                 None => header.into_any(),
             }
         }}
+        // community: scheduled events entry + live event banner
+        <crate::screens::community::SidebarGuildExtras guild=guild/>
         <ScrollArea class="channel-list thin" label=t!("a11y.channels")>
             {move || {
                 let groups = tree();
@@ -205,6 +207,8 @@ fn ChannelRow(channel: Channel) -> impl IntoView {
             }
             aria-current=move || selected().then_some("page")
             on:click=click
+            // community: channel context menu (mark read, threads, follow, copy link/id)
+            on:contextmenu=move |ev| crate::screens::community::social::open_channel_menu(ctx, id, &ev)
         >
             <Icon name=icon class="icon-sm"/>
             <span class="name">{name}</span>
@@ -221,6 +225,10 @@ fn ChannelRow(channel: Channel) -> impl IntoView {
             <Badge count=Signal::derive(move || badge().mentions)/>
         </button>
         {is_voice.then(|| view! { <crate::screens::voice::SidebarParticipants channel=id/> })}
+        // community: unread / open threads under their parent
+        {(!is_voice).then(|| view! { <crate::screens::community::SidebarThreads parent=id/> })}
+    }
+}
     }
 }
 
@@ -258,7 +266,8 @@ pub fn DmSidebar() -> impl IntoView {
             </button>
             <div class="sidebar-section">
                 <span>{t!("shell.direct_messages")}</span>
-                <IconButton icon=IconName::Plus label="New message" small=true on_click=move |_| ctx.ui.palette.set(true)/>
+                // community: pick friends for a DM or group DM
+                <IconButton icon=IconName::Plus label="New message" small=true on_click=move |_| crate::screens::community::open_new_dm()/>
             </div>
             <For each=dms key=|c| *c let:c>
                 <DmRow channel=c/>
@@ -317,6 +326,8 @@ fn DmRow(channel: ChannelId) -> impl IntoView {
                 if badge().unread { " unread" } else { "" }
             )
             on:click=move |_| ctx.open_channel(channel)
+            // community: DM context menu (close DM, leave group, members, copy link/id)
+            on:contextmenu=move |ev| crate::screens::community::social::open_dm_menu(ctx, channel, &ev)
         >
             {move || {
                 let p = peer();

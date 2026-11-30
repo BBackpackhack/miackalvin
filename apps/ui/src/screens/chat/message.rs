@@ -175,6 +175,7 @@ fn UserMessage(
         })
     };
     let content_copy = content.clone();
+    let menu_msg = msg.clone();
     let more_menu = move |ev: web_sys::MouseEvent| {
         ev.prevent_default();
         let text = content_copy.clone();
@@ -205,6 +206,10 @@ fn UserMessage(
                 }),
             );
         }
+        // community: thread, publish, bookmark, mark unread, copy link, report
+        entries.extend(crate::screens::community::message_menu_entries(
+            ctx, &menu_msg, channel,
+        ));
         if mine || can_manage {
             entries.push(MenuEntry::Separator);
             entries.push(MenuEntry::danger(
@@ -308,6 +313,8 @@ fn UserMessage(
                 }).collect_view()}
                 {msg.poll.clone().map(|p| view! { <PollView poll=p channel=channel message=id/> })}
                 {(!msg.reactions.is_empty()).then(|| view! { <Reactions items=msg.reactions.clone() channel=channel message=id can_react=can_react/> })}
+                // community: thread indicator under starter messages, "published" mark
+                <crate::screens::community::MessageExtras msg=msg.clone()/>
                 {pending.clone().map(|p| match p {
                     PendingState::Sending => view! { <div class="pending-actions faint">{t!("chat.sending")}</div> }.into_any(),
                     PendingState::Failed(reason) => {
