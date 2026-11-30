@@ -68,6 +68,9 @@ so `cargo build/clippy --workspace` work without a wasm toolchain.
 | `src/screens/settings/` | Account, Profile editor (live preview), Privacy (sessions, 2FA + QR), Appearance (themes, editor, import/export), Accessibility, Voice & Video (`voice.rs`: devices, mic test, sensitivity, PTT keybind, camera preview), Notifications, Keybinds, Language |
 | `src/screens/settings/` | Account, Profile editor (live preview), Privacy (sessions, 2FA + QR), Appearance (themes, editor, import/export), Accessibility, Voice, Notifications, Keybinds, Language |
 | `src/screens/community/` | Search (filter language + results), inbox, pins, threads (panel/browser), forums, announcement follow/publish, scheduled events, discovery, onboarding, group DMs, reports, context menus, internal links — wired into shared screens through one-line `// community:` hooks; styles in `styles/community.css`, pure logic in `src/logic/community_*.rs` |
+| `src/screens/guild_settings/` | Server settings: overview + guild theme, roles (drag reorder, permission editor), members, emoji/stickers/soundboard, invites, bans, audit log, AutoMod, onboarding, webhooks, integrations, transfer/delete |
+| `src/screens/channel_settings/` | Create-channel dialog, channel/category settings (overview, tri-state overwrites, webhooks), sidebar context menu and drag-and-drop reordering |
+| `src/screens/admin/` | Instance admin panel (`UserFlags::INSTANCE_ADMIN`), bot developer portal (user settings → Applications), shared admin kit (`kit.rs`) |
 | `src/theme/` | Theme engine (`Appearance` → CSS vars), 8 built-in themes, colour/contrast maths |
 | `src/render/` | `render_markdown(content) -> AnyView` — interim tokenizer; swap point for `miackalvin-markdown` |
 | `src/effects/` | Profile effect renderers (particles canvas, gradient, overlay) |
@@ -76,6 +79,7 @@ so `cargo build/clippy --workspace` work without a wasm toolchain.
 | `src/logic/` | Pure helpers with unit tests |
 | `src/i18n/` | String tables + `t!` macro |
 | `styles/` | `tokens.css` (every themeable token), base, components, layout, chat, screens, composer |
+| `styles/` | `tokens.css` (every themeable token), base, components, layout, chat, screens, admin |
 
 ## Adding a screen
 

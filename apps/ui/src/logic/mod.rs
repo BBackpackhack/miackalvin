@@ -17,3 +17,9 @@ pub mod community_events;
 pub mod community_forum;
 pub mod community_links;
 pub mod community_search;
+// ── admin workstream (guild/channel settings, instance admin) ──
+pub mod admin;
+pub mod admin_audit;
+pub mod admin_automod;
+pub mod admin_perms;
+pub mod admin_reorder;

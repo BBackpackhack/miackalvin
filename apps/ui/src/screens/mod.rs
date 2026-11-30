@@ -14,5 +14,9 @@ pub mod settings;
 pub mod shell;
 // voice: call view, voice panel, soundboard, stage, participant menus
 pub mod voice;
+// ── admin workstream ──
+pub mod admin;
+pub mod channel_settings;
+pub mod guild_settings;
 
 pub use shell::channel_icon as sidebar_icon;

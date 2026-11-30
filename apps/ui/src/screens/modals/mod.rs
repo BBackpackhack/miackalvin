@@ -22,6 +22,11 @@ pub fn OverlayHost() -> impl IntoView {
             ModalKind::LeaveGuild(g) => view! { <guild::LeaveGuildModal guild=g on_close=close/> }.into_any(),
             ModalKind::Profile { user, guild } => view! { <profile::ProfileModal user=user guild=guild on_close=close/> }.into_any(),
             ModalKind::Shortcuts => view! { <ShortcutsModal on_close=close/> }.into_any(),
+            // ── admin workstream ──
+            ModalKind::GuildSettings { guild, section } => view! { <crate::screens::guild_settings::GuildSettingsView guild=guild section=section/> }.into_any(),
+            ModalKind::ChannelSettings { channel, section } => view! { <crate::screens::channel_settings::ChannelSettingsModal channel=channel section=section on_close=close/> }.into_any(),
+            ModalKind::CreateChannel { guild, parent, category } => view! { <crate::screens::channel_settings::CreateChannelModal guild=guild parent=parent category=category on_close=close/> }.into_any(),
+            ModalKind::InstanceAdmin => view! { <crate::screens::admin::InstanceAdminView/> }.into_any(),
         })}
         <Show when=move || ctx.ui.settings.get().is_some()>
             <SettingsView/>

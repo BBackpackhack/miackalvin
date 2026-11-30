@@ -31,32 +31,46 @@ pub fn UserPanel() -> impl IntoView {
                 }
             }
         };
+        let mut entries = vec![
+            MenuEntry::item(
+                t!("user.status.online"),
+                IconName::CheckCircle,
+                set(Status::Online),
+            ),
+            MenuEntry::item(t!("user.status.idle"), IconName::Moon, set(Status::Idle)),
+            MenuEntry::item(t!("user.status.dnd"), IconName::Bell, set(Status::Dnd)),
+            MenuEntry::item(
+                t!("user.status.invisible"),
+                IconName::Eye,
+                set(Status::Invisible),
+            ),
+            MenuEntry::Separator,
+            MenuEntry::item(t!("user.profile"), IconName::User, move || {
+                if let Some(u) = ctx.me() {
+                    ctx.ui.modal.set(Some(crate::state::ModalKind::Profile {
+                        user: u,
+                        guild: None,
+                    }));
+                }
+            }),
+        ];
+        // ── admin workstream: instance admin panel entry ──
+        if crate::screens::admin::is_instance_admin(&ctx) {
+            entries.push(MenuEntry::item(
+                t!("admin.panel"),
+                IconName::Server,
+                move || {
+                    ctx.ui
+                        .modal
+                        .set(Some(crate::state::ModalKind::InstanceAdmin))
+                },
+            ));
+        }
+        let y = ev.client_y() as f64 - 36.0 * entries.len() as f64 - 20.0;
         ctx.ui.context_menu.set(Some(ContextMenuState {
             x: ev.client_x() as f64,
-            y: ev.client_y() as f64 - 200.0,
-            entries: vec![
-                MenuEntry::item(
-                    t!("user.status.online"),
-                    IconName::CheckCircle,
-                    set(Status::Online),
-                ),
-                MenuEntry::item(t!("user.status.idle"), IconName::Moon, set(Status::Idle)),
-                MenuEntry::item(t!("user.status.dnd"), IconName::Bell, set(Status::Dnd)),
-                MenuEntry::item(
-                    t!("user.status.invisible"),
-                    IconName::Eye,
-                    set(Status::Invisible),
-                ),
-                MenuEntry::Separator,
-                MenuEntry::item(t!("user.profile"), IconName::User, move || {
-                    if let Some(u) = ctx.me() {
-                        ctx.ui.modal.set(Some(crate::state::ModalKind::Profile {
-                            user: u,
-                            guild: None,
-                        }));
-                    }
-                }),
-            ],
+            y: y.max(8.0),
+            entries,
         }));
     };
     let muted = ctx.voice.muted;

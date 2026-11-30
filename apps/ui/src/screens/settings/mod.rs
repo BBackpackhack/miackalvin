@@ -26,6 +26,12 @@ const USER_SECTIONS: &[(SettingsSection, &str, IconName)] = &[
         "settings.privacy",
         IconName::Shield,
     ),
+    // ── admin workstream: bot developer portal ──
+    (
+        SettingsSection::Applications,
+        "admin.apps",
+        IconName::Server,
+    ),
 ];
 
 const APP_SECTIONS: &[(SettingsSection, &str, IconName)] = &[
@@ -112,6 +118,8 @@ pub fn SettingsView() -> impl IntoView {
                     SettingsSection::Notifications => view! { <other::NotificationSettings/> }.into_any(),
                     SettingsSection::Keybinds => view! { <other::KeybindSettings/> }.into_any(),
                     SettingsSection::Language => view! { <other::LanguageSettings/> }.into_any(),
+                    // ── admin workstream ──
+                    SettingsSection::Applications => view! { <crate::screens::admin::apps::ApplicationsSettings/> }.into_any(),
                 }}
             </div>
             <div class="settings-close">

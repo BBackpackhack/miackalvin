@@ -140,6 +140,9 @@ pub struct InstanceConfig {
     /// Initial registration mode (admins can change it at runtime).
     pub registration: RegistrationMode,
     pub webauthn_rp_id: Option<String>,
+    /// Store the bundled avatar decorations and default soundboard sounds on
+    /// boot when those catalogues are empty (see `seed.rs`).
+    pub seed_builtin_content: bool,
 }
 
 impl Default for InstanceConfig {
@@ -148,6 +151,7 @@ impl Default for InstanceConfig {
             name: "Miackalvin".into(),
             registration: RegistrationMode::InviteOnly,
             webauthn_rp_id: None,
+            seed_builtin_content: true,
         }
     }
 }
@@ -251,6 +255,8 @@ impl Config {
         c.security.argon2_iterations = 1;
         c.security.secret_key = Some("dGVzdC1zZWNyZXQta2V5LXRoYXQtaXMtMzItYnl0ZXMhIQ==".into());
         c.instance.registration = RegistrationMode::Open;
+        // Keep per-test storage small; `tests/seed.rs` opts back in.
+        c.instance.seed_builtin_content = false;
         c.voice.udp_bind = ([127, 0, 0, 1], 0).into();
         c.voice.public_ip = Some([127, 0, 0, 1].into());
         c.embeds.enabled = false;

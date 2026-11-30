@@ -19,6 +19,25 @@ pub enum ModalKind {
     },
     Shortcuts,
     LeaveGuild(GuildId),
+    // ── admin workstream: server / channel settings, instance admin ──
+    /// Full-screen server settings opened at a section id (`"overview"`, `"roles"`…).
+    GuildSettings {
+        guild: GuildId,
+        section: &'static str,
+    },
+    /// Channel settings dialog (`section`: `"overview"` | `"permissions"` | `"webhooks"`).
+    ChannelSettings {
+        channel: ChannelId,
+        section: &'static str,
+    },
+    /// Create a channel (or a category when `category`), optionally inside `parent`.
+    CreateChannel {
+        guild: GuildId,
+        parent: Option<ChannelId>,
+        category: bool,
+    },
+    /// Instance admin panel (instance admins only).
+    InstanceAdmin,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +51,8 @@ pub enum SettingsSection {
     Notifications,
     Keybinds,
     Language,
+    // ── admin workstream: bot developer portal ──
+    Applications,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
