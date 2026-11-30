@@ -58,4 +58,4 @@ Layers:
 | 45 | Themes: built-ins, editor, import/export, validation | L, E | `proto::theme`, ui | ✅ |
 | 46 | Gateway resume / reconnect without loss | S, C | registry tests, client-core | ✅ |
 | 47 | Rate limiting | L, S | ratelimit | ✅ |
-| 48 | Desktop shell: keychain, PTT, tray, deep links | L | `apps/desktop` | ⚠️ unit-tested; not run inside Tauri |
+| 48 | Desktop shell: keychain, PTT, tray, deep links | L | `apps/desktop` | ✅ real Tauri runtime self-test (headless, isolated): keychain, PTT, tray, deep links, ACL, CSP, media permissions |
