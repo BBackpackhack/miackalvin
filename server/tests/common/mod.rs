@@ -445,3 +445,188 @@ impl Gateway {
         }
     }
 }
+
+// ─── community-core helpers ───────────────────────────────────────────────
+
+use miackalvin_proto::models::{
+    Channel, ChannelKind, CurrentUser, GuildFull, Invite, Message, Role,
+};
+
+/// The id of the user behind `c`.
+pub async fn uid(c: &Client) -> UserId {
+    c.get::<CurrentUser>(routes::ME, &[])
+        .await
+        .unwrap()
+        .profile
+        .user
+        .id
+}
+
+/// Create a guild (default template: `general` text + `General` voice).
+pub async fn make_guild(c: &Client, name: &str) -> GuildFull {
+    c.post(
+        routes::GUILDS,
+        &[],
+        &CreateGuildRequest {
+            name: name.into(),
+            icon: None,
+            template: None,
+        },
+    )
+    .await
+    .unwrap()
+}
+
+/// Channel id by name in a `GuildFull`.
+pub fn chan(g: &GuildFull, name: &str) -> ChannelId {
+    g.channels
+        .iter()
+        .find(|c| c.name == name)
+        .unwrap_or_else(|| panic!("no channel {name}"))
+        .id
+}
+
+/// `owner` invites `joiner` into `g`.
+pub async fn join(owner: &Client, g: &GuildFull, joiner: &Client) {
+    let general = chan(g, "general");
+    let inv: Invite = owner
+        .post(
+            routes::CHANNEL_INVITES,
+            &[&general],
+            &CreateInviteRequest::default(),
+        )
+        .await
+        .unwrap();
+    let _: GuildFull = joiner
+        .post_empty(routes::INVITE, &[&inv.code])
+        .await
+        .unwrap();
+}
+
+pub async fn send(c: &Client, ch: ChannelId, content: &str) -> Message {
+    c.post(
+        routes::CHANNEL_MESSAGES,
+        &[&ch],
+        &CreateMessageRequest {
+            content: content.into(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap()
+}
+
+pub fn channel_req(name: &str, kind: ChannelKind) -> CreateChannelRequest {
+    CreateChannelRequest {
+        name: name.into(),
+        kind,
+        topic: None,
+        parent_id: None,
+        position: None,
+        nsfw: false,
+        e2ee: false,
+        overwrites: vec![],
+        bitrate: None,
+        user_limit: None,
+        slowmode_secs: 0,
+        available_tags: vec![],
+    }
+}
+
+pub async fn make_channel(c: &Client, g: GuildId, req: &CreateChannelRequest) -> Channel {
+    c.post(routes::GUILD_CHANNELS, &[&g], req).await.unwrap()
+}
+
+pub async fn make_role(c: &Client, g: GuildId, name: &str, perms: Permissions) -> Role {
+    c.post(
+        routes::GUILD_ROLES,
+        &[&g],
+        &CreateRoleRequest {
+            name: name.into(),
+            permissions: Some(perms),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap()
+}
+
+pub async fn grant(c: &Client, g: GuildId, user: UserId, role: RoleId) {
+    c.put_empty(routes::GUILD_MEMBER_ROLE, &[&g, &user, &role])
+        .await
+        .unwrap();
+}
+
+/// Set an overwrite on `ch` (as `c`, who must be allowed to).
+pub async fn overwrite(
+    c: &Client,
+    ch: ChannelId,
+    target: miackalvin_proto::permissions::OverwriteTarget,
+    allow: Permissions,
+    deny: Permissions,
+) {
+    use miackalvin_proto::permissions::OverwriteTarget;
+    let (kind, id) = match target {
+        OverwriteTarget::Role(r) => ("role", r.0),
+        OverwriteTarget::Member(u) => ("member", u.0),
+    };
+    c.put::<(), _>(
+        routes::CHANNEL_OVERWRITE,
+        &[&ch, &kind, &id],
+        &SetOverwriteRequest { allow, deny },
+    )
+    .await
+    .unwrap();
+}
+
+/// Insert an upload row directly (bypasses the uploads pipeline).
+pub async fn fake_upload(srv: &TestServer, owner: UserId, kind: UploadKind) -> AttachmentId {
+    let id = AttachmentId::new();
+    let kind = serde_json::to_value(kind).unwrap();
+    sqlx::query(
+        "INSERT INTO uploads (id, owner_id, kind, key, filename, content_type, size, sha256)
+         VALUES ($1,$2,$3,$4,'x.webp','image/webp',10,'\\x00')",
+    )
+    .bind(id.0)
+    .bind(owner.0)
+    .bind(kind.as_str().unwrap())
+    .bind(format!("test/{}.webp", id.0.simple()))
+    .execute(&srv.state.db)
+    .await
+    .unwrap();
+    id
+}
+
+/// Unwrap an expected failure and check its status.
+#[track_caller]
+pub fn fails<T: std::fmt::Debug>(r: Res<T>, status: u16) -> Failure {
+    let f = r.expect_err("expected the request to fail");
+    assert_eq!(f.status, status, "unexpected failure: {:?}", f.body);
+    f
+}
+
+/// Expect a 403 `missing_permissions`.
+#[track_caller]
+pub fn missing<T: std::fmt::Debug>(r: Res<T>) {
+    let f = fails(r, 403);
+    assert_eq!(f.body.code, ErrorCode::MissingPermissions, "{:?}", f.body);
+}
+
+/// Join a voice channel over the gateway and wait for our own voice state.
+pub async fn join_voice(gw: &mut Gateway, me: UserId, g: GuildId, ch: ChannelId) {
+    use miackalvin_proto::gateway::{ClientMessage, UpdateVoiceState};
+    gw.send(&ClientMessage::UpdateVoiceState(UpdateVoiceState {
+        guild_id: Some(g),
+        channel_id: Some(ch),
+        self_mute: false,
+        self_deaf: false,
+        self_video: false,
+        self_stream: false,
+    }))
+    .await;
+    gw.expect(|e| match e {
+        Event::VoiceStateUpdate(v) if v.user_id == me && v.channel_id == Some(ch) => Some(()),
+        _ => None,
+    })
+    .await;
+}
