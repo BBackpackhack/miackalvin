@@ -1,5 +1,7 @@
 //! Uploads + media serving: sniffing, per-kind allow-lists, processing,
 //! security headers, ranges, quotas and the unclaimed sweeper.
+#![allow(clippy::unwrap_used)] // test code: panics are the failure mode
+
 mod common;
 mod features_common;
 

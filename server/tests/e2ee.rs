@@ -1,5 +1,7 @@
 //! E2EE relay: devices, cross-signing, key packages, ordered MLS envelopes,
 //! welcomes and key backup. Payloads are opaque to the server.
+#![allow(clippy::unwrap_used)] // test code: panics are the failure mode
+
 mod common;
 mod features_common;
 

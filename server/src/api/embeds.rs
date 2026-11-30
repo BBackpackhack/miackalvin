@@ -198,10 +198,8 @@ pub fn parse_html(html: &str, base: &url::Url) -> PageMeta {
                 "twitter:image" | "twitter:image:src" => set(&mut tw_image, 2048),
                 "twitter:card" => set(&mut meta.twitter_card, 64),
                 "description" => set(&mut plain_desc, 350),
-                "theme-color" => {
-                    if meta.theme_color.is_none() {
-                        meta.theme_color = Color::parse_css(content.trim());
-                    }
+                "theme-color" if meta.theme_color.is_none() => {
+                    meta.theme_color = Color::parse_css(content.trim());
                 }
                 _ => {}
             }

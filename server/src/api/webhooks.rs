@@ -415,8 +415,17 @@ async fn execute(
     Path((id, token)): Path<(WebhookId, String)>,
     Json(req): Json<ExecuteWebhookRequest>,
 ) -> ApiResult<axum::Json<Message>> {
+    /// (guild, channel, name, avatar key, creator, token hash)
+    type HookRow = (
+        uuid::Uuid,
+        uuid::Uuid,
+        String,
+        Option<String>,
+        uuid::Uuid,
+        Vec<u8>,
+    );
     let not_found = || ApiError::not_found("webhook");
-    let row: Option<(uuid::Uuid, uuid::Uuid, String, Option<String>, uuid::Uuid, Vec<u8>)> = sqlx::query_as(
+    let row: Option<HookRow> = sqlx::query_as(
         "SELECT guild_id, channel_id, name, avatar_key, creator_id, token_hash FROM webhooks WHERE id = $1",
     )
     .bind(id.0)

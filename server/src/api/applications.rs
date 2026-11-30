@@ -250,10 +250,10 @@ async fn update_app(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    if username.is_some() || !req.avatar.is_keep() {
-        if let Some(me) = db::load_current_user(&state.db, id).await? {
-            crate::api::users::broadcast_user_update(&state, id, &me).await;
-        }
+    if (username.is_some() || !req.avatar.is_keep())
+        && let Some(me) = db::load_current_user(&state.db, id).await?
+    {
+        crate::api::users::broadcast_user_update(&state, id, &me).await;
     }
     Ok(axum::Json(
         load_app(&state, id).await?.ok_or_else(ApiError::internal)?,
@@ -712,8 +712,17 @@ async fn callback(
     Path((id, token)): Path<(InteractionId, String)>,
     Json(req): Json<InteractionResponse>,
 ) -> ApiResult<axum::Json<Message>> {
+    /// (application, token hash, channel, guild, invoking user, command name)
+    type InteractionRow = (
+        uuid::Uuid,
+        Vec<u8>,
+        uuid::Uuid,
+        Option<uuid::Uuid>,
+        uuid::Uuid,
+        String,
+    );
     let not_found = || ApiError::not_found("interaction");
-    let row: Option<(uuid::Uuid, Vec<u8>, uuid::Uuid, Option<uuid::Uuid>, uuid::Uuid, String)> = sqlx::query_as(
+    let row: Option<InteractionRow> = sqlx::query_as(
         "SELECT application_id, token_hash, channel_id, guild_id, user_id, command_name FROM interactions WHERE id = $1",
     )
     .bind(id.0)

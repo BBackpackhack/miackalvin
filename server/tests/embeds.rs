@@ -1,5 +1,7 @@
 //! Link previews against a local site (private fetches enabled for tests),
 //! suppression rules and SSRF protection.
+#![allow(clippy::unwrap_used)] // test code: panics are the failure mode
+
 mod common;
 mod features_common;
 

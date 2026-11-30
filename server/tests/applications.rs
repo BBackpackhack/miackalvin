@@ -1,4 +1,6 @@
 //! Bot applications, slash commands, guild installs and interactions.
+#![allow(clippy::unwrap_used)] // test code: panics are the failure mode
+
 mod common;
 mod features_common;
 

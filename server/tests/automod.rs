@@ -1,4 +1,6 @@
 //! AutoMod: rule CRUD, permissions and enforcement (block, alert, timeout).
+#![allow(clippy::unwrap_used)] // test code: panics are the failure mode
+
 mod common;
 mod features_common;
 

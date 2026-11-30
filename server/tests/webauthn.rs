@@ -1,5 +1,7 @@
 //! Passkeys. Without a real authenticator we test ceremony creation, RP
 //! configuration, single-use ceremonies and every rejection path.
+#![allow(clippy::unwrap_used)] // test code: panics are the failure mode
+
 mod common;
 mod features_common;
 

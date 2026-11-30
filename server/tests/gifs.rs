@@ -1,5 +1,7 @@
 //! GIF libraries, search and the external-provider privacy proxy (against a
 //! fake provider on localhost).
+#![allow(clippy::unwrap_used)] // test code: panics are the failure mode
+
 mod common;
 mod features_common;
 

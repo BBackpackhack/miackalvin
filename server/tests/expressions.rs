@@ -1,4 +1,6 @@
 //! Emoji, stickers, sounds and soundboard playback.
+#![allow(clippy::unwrap_used)] // test code: panics are the failure mode
+
 mod common;
 mod features_common;
 
@@ -37,13 +39,13 @@ async fn emoji_crud_permissions_and_events() {
     let e = create_emoji(&alice, gid, "party_parrot").await.unwrap();
     assert!(e.key.starts_with("emoji/"));
     assert_eq!(e.creator_id, Some(uid(&alice).await));
-    agw.expect(|ev| match ev {
-        Event::EmojisUpdate { guild_id, emojis } if *guild_id == gid => {
-            Some(assert_eq!(emojis.len(), 1))
-        }
-        _ => None,
-    })
-    .await;
+    let n = agw
+        .expect(|ev| match ev {
+            Event::EmojisUpdate { guild_id, emojis } if *guild_id == gid => Some(emojis.len()),
+            _ => None,
+        })
+        .await;
+    assert_eq!(n, 1);
 
     // listing: members only
     assert_eq!(

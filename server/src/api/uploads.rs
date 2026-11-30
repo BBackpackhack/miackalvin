@@ -307,10 +307,9 @@ async fn upload(
         .get(header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<u64>().ok())
+        && len > limit + FORM_OVERHEAD
     {
-        if len > limit + FORM_OVERHEAD {
-            return Err(too_large());
-        }
+        return Err(too_large());
     }
     let mut multipart = multipart
         .map_err(|e| ApiError::bad_request(format!("expected multipart: {}", e.body_text())))?;
@@ -552,10 +551,10 @@ pub fn media_headers(h: &mut HeaderMap, content_type: &str, filename: Option<&st
         HeaderValue::from_static("no-referrer"),
     );
     let is_media = ct.starts_with("image/") || ct.starts_with("video/") || ct.starts_with("audio/");
-    if !(inline && is_media) {
-        if let Ok(v) = HeaderValue::from_str(&content_disposition(filename)) {
-            h.insert(header::CONTENT_DISPOSITION, v);
-        }
+    if !(inline && is_media)
+        && let Ok(v) = HeaderValue::from_str(&content_disposition(filename))
+    {
+        h.insert(header::CONTENT_DISPOSITION, v);
     }
 }
 

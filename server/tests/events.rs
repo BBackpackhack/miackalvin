@@ -1,4 +1,6 @@
 //! Scheduled events: CRUD, visibility, RSVP and status transitions.
+#![allow(clippy::unwrap_used)] // test code: panics are the failure mode
+
 mod common;
 mod features_common;
 

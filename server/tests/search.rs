@@ -1,4 +1,6 @@
 //! Message search: full text, filters, visibility and E2EE exclusion.
+#![allow(clippy::unwrap_used)] // test code: panics are the failure mode
+
 mod common;
 mod features_common;
 
