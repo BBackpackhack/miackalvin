@@ -71,13 +71,13 @@ impl GatewaySession {
         while s.buffer.len() > GATEWAY_REPLAY_BUFFER {
             s.buffer.pop_front();
         }
-        if let Some(tx) = &s.tx {
-            if tx.try_send(Outbound::Dispatch { seq, event }).is_err() {
-                // Slow consumer: drop the socket; the client resumes and replays.
-                tracing::warn!(session = %self.id, "outbound queue full; disconnecting");
-                s.tx = None;
-                s.disconnected_at = Some(Instant::now());
-            }
+        if let Some(tx) = &s.tx
+            && tx.try_send(Outbound::Dispatch { seq, event }).is_err()
+        {
+            // Slow consumer: drop the socket; the client resumes and replays.
+            tracing::warn!(session = %self.id, "outbound queue full; disconnecting");
+            s.tx = None;
+            s.disconnected_at = Some(Instant::now());
         }
     }
 

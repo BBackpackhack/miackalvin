@@ -99,10 +99,10 @@ impl IntoResponse for ApiError {
         let status = StatusCode::from_u16(self.0.code.http_status())
             .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         let mut resp = (status, Json(&*self.0)).into_response();
-        if let Some(ra) = self.0.retry_after {
-            if let Ok(v) = format!("{}", ra.ceil() as u64).parse() {
-                resp.headers_mut().insert("retry-after", v);
-            }
+        if let Some(ra) = self.0.retry_after
+            && let Ok(v) = format!("{}", ra.ceil() as u64).parse()
+        {
+            resp.headers_mut().insert("retry-after", v);
         }
         resp
     }

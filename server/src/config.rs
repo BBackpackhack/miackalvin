@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
+#[derive(Default)]
 pub struct Config {
     pub server: ServerConfig,
     pub database: DatabaseConfig,
@@ -218,22 +219,6 @@ impl Default for SearchConfig {
         Self {
             enabled: true,
             index_path: "data/search".into(),
-        }
-    }
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            server: ServerConfig::default(),
-            database: DatabaseConfig::default(),
-            storage: StorageConfig::default(),
-            security: SecurityConfig::default(),
-            instance: InstanceConfig::default(),
-            voice: VoiceConfig::default(),
-            gifs: GifConfig::default(),
-            embeds: EmbedConfig::default(),
-            search: SearchConfig::default(),
         }
     }
 }

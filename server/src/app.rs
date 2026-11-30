@@ -18,16 +18,9 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 
+#[derive(Default)]
 pub struct BuildOptions {
     pub disable_rate_limits: bool,
-}
-
-impl Default for BuildOptions {
-    fn default() -> Self {
-        Self {
-            disable_rate_limits: false,
-        }
-    }
 }
 
 pub async fn build_state(config: Config, opts: &BuildOptions) -> anyhow::Result<AppState> {
@@ -100,10 +93,10 @@ pub fn router(state: AppState) -> Router {
         .iter()
         .filter_map(|o| o.parse().ok())
         .collect();
-    if let Ok(u) = url::Url::parse(&cfg.public_url) {
-        if let Ok(v) = u.origin().ascii_serialization().parse() {
-            origins.push(v);
-        }
+    if let Ok(u) = url::Url::parse(&cfg.public_url)
+        && let Ok(v) = u.origin().ascii_serialization().parse()
+    {
+        origins.push(v);
     }
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(origins))

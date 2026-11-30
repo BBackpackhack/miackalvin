@@ -1,4 +1,5 @@
 //! Foundation smoke tests: guild create, invite join, message send/receive.
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod common;
 
 use common::*;
@@ -150,6 +151,7 @@ async fn guild_invite_message_roundtrip() {
     );
 }
 
+#[allow(clippy::unwrap_used)]
 async fn bob_id(c: &Client) -> UserId {
     c.get::<CurrentUser>(routes::ME, &[])
         .await

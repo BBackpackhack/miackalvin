@@ -69,12 +69,11 @@ async fn patch_me(
     if let Some(e) = &req.email {
         v.check("email", validate::email(e));
     }
-    if let Some(ns) = &req.name_style {
-        if let Some(f) = &ns.font {
-            if !NAME_FONTS.contains(&f.as_str()) {
-                v.fail("name_style", "unknown font");
-            }
-        }
+    if let Some(ns) = &req.name_style
+        && let Some(f) = &ns.font
+        && !NAME_FONTS.contains(&f.as_str())
+    {
+        v.fail("name_style", "unknown font");
     }
     v.finish()?;
 
