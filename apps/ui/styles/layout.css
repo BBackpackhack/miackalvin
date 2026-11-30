@@ -91,8 +91,8 @@
 }
 .rail-item:hover .rail-btn, .rail-item.selected .rail-btn { border-radius: 16px; }
 .rail-btn:active { transform: scale(0.95); }
-.rail-btn.home { background: var(--bg-sidebar); color: var(--text-heading); }
-.rail-item.selected .rail-btn.home, .rail-item:hover .rail-btn.home { background: var(--accent-gradient); color: var(--text-on-accent); }
+.rail-btn.rail-home { background: var(--bg-sidebar); color: var(--text-heading); }
+.rail-item.selected .rail-btn.rail-home, .rail-item:hover .rail-btn.rail-home { background: var(--accent-gradient); color: var(--text-on-accent); }
 .rail-btn.action { color: var(--success); background: var(--bg-sidebar); }
 .rail-item:hover .rail-btn.action { background: var(--success); color: #fff; }
 .rail-btn .badge { position: absolute; right: -4px; bottom: -4px; }
@@ -400,7 +400,7 @@ button.sidebar-header:hover { background: var(--bg-hover); }
 @media (max-width: 1180px) {
   .members {
     position: fixed;
-    top: 0;
+    top: var(--header-h);
     right: 0;
     bottom: 0;
     z-index: 60;

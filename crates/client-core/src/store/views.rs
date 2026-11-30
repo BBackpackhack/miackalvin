@@ -147,10 +147,14 @@ impl Store {
 
     /// Effective status (invisible users appear offline to others).
     pub fn status(&self, user: UserId) -> Status {
-        if Some(user) == self.my_user_id()
-            && let Some(p) = self.presences.get(&user)
-        {
-            return p.status;
+        if Some(user) == self.my_user_id() {
+            // The server doesn't echo our own presence unless we share a
+            // guild/DM/friendship; a connected session is online.
+            return self
+                .presences
+                .get(&user)
+                .map(|p| p.status)
+                .unwrap_or(Status::Online);
         }
         match self.presences.get(&user).map(|p| p.status) {
             Some(Status::Invisible) | None => Status::Offline,

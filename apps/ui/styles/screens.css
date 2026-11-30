@@ -111,8 +111,8 @@ button.instance-chip:hover { border-color: var(--accent); background: var(--bg-h
 
 /* ─────────────────────────────── Home ─────────────────────────────── */
 
-.home { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.home-body { flex: 1; overflow-y: auto; padding: var(--sp-4) var(--sp-6); }
+.friends-home { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.friends-body { flex: 1; overflow-y: auto; padding: var(--sp-4) var(--sp-6); }
 .friend-row {
   display: flex;
   align-items: center;
@@ -298,7 +298,8 @@ button.instance-chip:hover { border-color: var(--accent); background: var(--bg-h
 .profile-effect-layer canvas { width: 100%; height: 100%; display: block; }
 .profile-effect-layer.gradient { mix-blend-mode: screen; opacity: 0.55; background-size: 300% 300%; animation: gradient-pan var(--fx-speed, 8s) ease infinite; }
 .profile-effect-layer img { width: 100%; height: 100%; object-fit: cover; }
-.popout-layer { position: fixed; z-index: 260; animation: pop-in var(--motion-fast) var(--ease-out); }
+.popover.popout-layer { padding: 0; overflow: hidden; border-radius: var(--radius-lg); }
+.popout-layer .profile-card { width: 100%; border: 0; box-shadow: none; border-radius: 0; }
 .profile-modal .profile-card { width: 100%; box-shadow: none; border: 0; }
 .profile-modal .pc-banner { height: 160px; }
 .profile-modal .pc-avatar { top: 108px; }

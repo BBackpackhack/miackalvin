@@ -32,14 +32,14 @@ pub fn FriendsHome() -> impl IntoView {
         ]
     });
     view! {
-        <section class="home" aria-label=t!("shell.friends")>
+        <section class="friends-home" aria-label=t!("shell.friends")>
             <header class="main-header">
                 <IconButton icon=IconName::Menu label="Open navigation" class="mobile-only" on_click=move |_| ctx.ui.nav_open.set(true)/>
                 <div class="channel-title"><Icon name=IconName::Users/><h1>{t!("shell.friends")}</h1></div>
                 <div style="width:1px;height:24px;background:var(--border);margin:0 8px"></div>
                 <Tabs tabs=tabs selected=tab on_select=move |id| tab.set(id) flat=true label="Friends"/>
             </header>
-            <div class="home-body">
+            <div class="friends-body">
                 {move || match tab.get() {
                     "add" => view! { <AddFriend/> }.into_any(),
                     t => view! { <FriendList tab=t/> }.into_any(),

@@ -76,7 +76,13 @@ impl UiState {
             channel: RwSignal::new(None),
             home_tab: RwSignal::new("online"),
             last_channel: RwSignal::new(HashMap::new()),
-            members_open: RwSignal::new(true),
+            // Member list docks on wide screens and overlays on narrow ones.
+            members_open: RwSignal::new(
+                web_sys::window()
+                    .and_then(|w| w.inner_width().ok())
+                    .and_then(|v| v.as_f64())
+                    .is_none_or(|w| w > 1180.0),
+            ),
             pins_open: RwSignal::new(false),
             nav_open: RwSignal::new(false),
             modal: RwSignal::new(None),

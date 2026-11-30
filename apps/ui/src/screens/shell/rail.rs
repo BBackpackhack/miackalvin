@@ -26,7 +26,7 @@ pub fn GuildRail() -> impl IntoView {
             <div class=move || format!("rail-item{}", if home_selected() { " selected" } else { "" })>
                 <span class="rail-pill"></span>
                 <button
-                    class="rail-btn home"
+                    class="rail-btn rail-home"
                     aria-label=t!("shell.home")
                     data-tooltip=t!("shell.direct_messages")
                     data-tooltip-pos="right"
