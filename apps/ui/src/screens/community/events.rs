@@ -90,6 +90,7 @@ pub fn SidebarEvents(guild: GuildId) -> impl IntoView {
             <span class="name">
                 {move || match data.get().0 {
                     0 => t!("cm.events.title").to_string(),
+                    1 => t!("cm.events.count_one").to_string(),
                     n => t!("cm.events.count", n = n),
                 }}
             </span>

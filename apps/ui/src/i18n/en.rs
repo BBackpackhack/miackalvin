@@ -372,6 +372,7 @@ pub const EN: super::Table = &[
     ("cm.search.clear", "Clear search"),
     ("cm.search.results", "Search results"),
     ("cm.search.count", "{n} results"),
+    ("cm.search.count_one", "1 result"),
     ("cm.search.remove_filter", "Remove filter"),
     ("cm.search.empty_title", "Search this server"),
     ("cm.search.none", "No results"),
@@ -452,6 +453,7 @@ pub const EN: super::Table = &[
     ("cm.threads.unlock", "Unlock thread"),
     ("cm.threads.full_view", "Open in full view"),
     ("cm.threads.messages", "{n} messages"),
+    ("cm.threads.message_one", "1 message"),
     ("cm.threads.started_from", "Started from"),
     ("cm.threads.none", "No threads here"),
     (
@@ -508,6 +510,7 @@ pub const EN: super::Table = &[
     // events
     ("cm.events.title", "Events"),
     ("cm.events.count", "{n} upcoming events"),
+    ("cm.events.count_one", "1 upcoming event"),
     ("cm.events.live", "LIVE"),
     ("cm.events.join_voice", "Join"),
     ("cm.events.create", "Create event"),

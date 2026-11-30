@@ -5,9 +5,9 @@
 use super::{Panel, community, nav};
 use crate::components::*;
 use crate::logic::community_search::{
-    self as q, Completion, FilterKey, Namer, PAGE_SIZE, ParsedQuery, QueryError, Resolver,
-    apply_completion, filter_text, highlight, highlight_terms, page_count, parse, suggest_keys,
-    suggest_values, to_search_query, token_at,
+    self as q, Completion, FilterKey, MentionToken, Namer, PAGE_SIZE, ParsedQuery, QueryError,
+    Resolver, apply_completion, filter_text, highlight, highlight_terms, page_count, parse,
+    readable_tokens, suggest_keys, suggest_values, to_search_query, token_at,
 };
 use crate::logic::fuzzy::rank;
 use crate::logic::mentions::{byte_to_utf16, utf16_to_byte};
@@ -620,6 +620,7 @@ pub fn ResultsPanel() -> impl IntoView {
             <header class="cm-panel-head">
                 <Icon name=IconName::Search class="icon-sm"/>
                 <h3>{move || match st.result.get() {
+                    Some(Ok(r)) if r.total == 1 => t!("cm.search.count_one").to_string(),
                     Some(Ok(r)) => t!("cm.search.count", n = r.total),
                     _ => t!("cm.search.results").to_string(),
                 }}</h3>
@@ -716,10 +717,29 @@ pub fn MessageCard(
     let avatar = msg.author.avatar.as_ref().and_then(|a| media(&a.key));
     let today = crate::platform::local_now().date();
     let time = dates::message_time(dates::local(msg.created_at()), today);
-    let text = match ctx.peek(|s| match s.message_text(&msg) {
-        miackalvin_client_core::store::MessageText::Plain(t) => Some(t.to_string()),
-        miackalvin_client_core::store::MessageText::Decrypted(b) => Some(b.content.clone()),
-        miackalvin_client_core::store::MessageText::Encrypted(_) => None,
+    let guild = msg.guild_id;
+    let text = match ctx.peek(|s| {
+        let raw = match s.message_text(&msg) {
+            miackalvin_client_core::store::MessageText::Plain(t) => t.to_string(),
+            miackalvin_client_core::store::MessageText::Decrypted(b) => b.content.clone(),
+            miackalvin_client_core::store::MessageText::Encrypted(_) => return None,
+        };
+        Some(readable_tokens(&raw, |tok| match tok {
+            MentionToken::User(id) => id
+                .parse::<UserId>()
+                .ok()
+                .map(|u| format!("@{}", s.display_name(guild, u))),
+            MentionToken::Role(id) => id.parse::<miackalvin_proto::RoleId>().ok().and_then(|r| {
+                s.guilds()
+                    .find_map(|g| g.role(r).map(|r| format!("@{}", r.name)))
+            }),
+            MentionToken::Channel(id) => id
+                .parse::<ChannelId>()
+                .ok()
+                .filter(|c| s.channel(*c).is_some())
+                .map(|c| format!("#{}", s.channel_name(c))),
+            MentionToken::Emoji(_) => None,
+        }))
     }) {
         Some(t) => format::ellipsize(&t, 600),
         None => t!("cm.card.encrypted").to_string(),

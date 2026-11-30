@@ -637,10 +637,89 @@ pub fn page_count(total: u32, per_page: u32) -> u32 {
     total.div_ceil(per_page)
 }
 
+/// A `<…>` token in message source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MentionToken<'a> {
+    User(&'a str),
+    Role(&'a str),
+    Channel(&'a str),
+    /// Custom emoji name.
+    Emoji(&'a str),
+}
+
+/// Replace `<@id>`, `<@!id>`, `<@&id>`, `<#id>` and `<:name:id>` tokens with
+/// readable text for previews (`lookup` returns e.g. `@alice`; unknown
+/// tokens are left as typed).
+pub fn readable_tokens(text: &str, lookup: impl Fn(MentionToken<'_>) -> Option<String>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find('<') {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        let Some(end) = tail.find('>') else {
+            out.push_str(tail);
+            return out;
+        };
+        let inner = &tail[1..end];
+        let token = if let Some(id) = inner.strip_prefix("@&") {
+            Some(MentionToken::Role(id))
+        } else if let Some(id) = inner.strip_prefix('@') {
+            Some(MentionToken::User(id.trim_start_matches('!')))
+        } else if let Some(id) = inner.strip_prefix('#') {
+            Some(MentionToken::Channel(id))
+        } else {
+            inner
+                .strip_prefix("a:")
+                .or_else(|| inner.strip_prefix(':'))
+                .and_then(|e| e.split_once(':'))
+                .map(|(name, _)| MentionToken::Emoji(name))
+        };
+        let replaced = match token {
+            Some(MentionToken::Emoji(name)) => Some(format!(":{name}:")),
+            Some(t) => lookup(t),
+            None => None,
+        };
+        match replaced {
+            Some(r) => {
+                out.push_str(&r);
+                rest = &tail[end + 1..];
+            }
+            None => {
+                out.push('<');
+                rest = &tail[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use chrono::FixedOffset;
+
+    #[test]
+    fn readable_mention_tokens() {
+        let lookup = |t: MentionToken<'_>| match t {
+            MentionToken::User("u1") => Some("@alice".to_string()),
+            MentionToken::Role("r1") => Some("@mods".to_string()),
+            MentionToken::Channel("c1") => Some("#general".to_string()),
+            _ => None,
+        };
+        assert_eq!(
+            readable_tokens(
+                "hi <@u1> and <@!u1>, ask <@&r1> in <#c1> <:crab:e1> <a:party:e2>",
+                lookup
+            ),
+            "hi @alice and @alice, ask @mods in #general :crab: :party:"
+        );
+        assert_eq!(
+            readable_tokens("a < b > c <@zz> <unclosed", lookup),
+            "a < b > c <@zz> <unclosed"
+        );
+        assert_eq!(readable_tokens("", lookup), "");
+    }
 
     struct Guild {
         users: Vec<(&'static str, UserId)>,

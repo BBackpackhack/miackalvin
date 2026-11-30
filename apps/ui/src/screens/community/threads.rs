@@ -61,7 +61,12 @@ fn activity_line(s: &Store, ch: &Channel) -> String {
     let when = last
         .map(|t| dates::relative(dates::local(t), crate::platform::local_now()))
         .unwrap_or_default();
-    format!("{} · {when}", t!("cm.threads.messages", n = n))
+    let count = if n == 1 {
+        t!("cm.threads.message_one").to_string()
+    } else {
+        t!("cm.threads.messages", n = n)
+    };
+    format!("{count} · {when}")
 }
 
 /// Entries appended to the message context / "more" menu.
