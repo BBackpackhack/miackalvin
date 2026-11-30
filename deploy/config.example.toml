@@ -30,6 +30,7 @@ lockout_minutes = 15
 [instance]
 name = "Miackalvin"
 registration = "invite_only"    # open | invite_only | approval | closed (first account is always allowed and becomes admin)
+seed_builtin_content = true     # store the bundled avatar decorations + default sounds when those catalogues are empty
 
 [voice]
 enabled = true

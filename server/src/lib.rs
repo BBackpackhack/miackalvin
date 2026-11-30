@@ -12,6 +12,7 @@ pub mod gateway;
 pub mod media;
 pub mod perms;
 pub mod ratelimit;
+pub mod seed;
 pub mod state;
 pub mod util;
 pub mod voice;

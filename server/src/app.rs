@@ -47,6 +47,7 @@ pub async fn build_state(config: Config, opts: &BuildOptions) -> anyhow::Result<
     let storage: Arc<dyn crate::media::Storage> =
         Arc::new(FsStorage::new(config.storage.path.clone())?);
     seed_instance(&db, &config).await?;
+    crate::seed::seed_builtin_content(&db, storage.as_ref(), &config).await?;
     let voice: Arc<dyn crate::voice::VoiceService> = if config.voice.enabled {
         Arc::new(crate::voice::sfu::SfuVoice::start(&config.voice)?)
     } else {
