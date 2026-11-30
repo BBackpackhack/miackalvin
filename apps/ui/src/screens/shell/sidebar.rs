@@ -52,16 +52,45 @@ pub fn GuildSidebar(guild: GuildId) -> impl IntoView {
                 },
             ));
         }
-        entries.push(MenuEntry::item(
-            t!("shell.server_settings"),
-            IconName::Settings,
-            move || ctx.toaster.info(t!("common.coming_soon")),
-        ));
-        entries.push(MenuEntry::item(
-            t!("shell.create_channel"),
-            IconName::Plus,
-            move || ctx.toaster.info(t!("common.coming_soon")),
-        ));
+        // ── admin workstream: server settings / channel creation ──
+        let (gperms, is_owner) = ctx.peek(|s| {
+            (
+                s.guild_permissions(guild),
+                s.guild(guild)
+                    .is_some_and(|g| Some(g.guild.owner_id) == s.my_user_id()),
+            )
+        });
+        if crate::screens::guild_settings::can_open(gperms, is_owner) {
+            entries.push(MenuEntry::item(
+                t!("shell.server_settings"),
+                IconName::Settings,
+                move || crate::screens::guild_settings::open(ctx, guild, "overview"),
+            ));
+        }
+        if gperms.contains(miackalvin_proto::permissions::Permissions::MANAGE_CHANNELS) {
+            entries.push(MenuEntry::item(
+                t!("shell.create_channel"),
+                IconName::Plus,
+                move || {
+                    ctx.ui.modal.set(Some(ModalKind::CreateChannel {
+                        guild,
+                        parent: None,
+                        category: false,
+                    }))
+                },
+            ));
+            entries.push(MenuEntry::item(
+                t!("cs.create_category"),
+                IconName::Folder,
+                move || {
+                    ctx.ui.modal.set(Some(ModalKind::CreateChannel {
+                        guild,
+                        parent: None,
+                        category: true,
+                    }))
+                },
+            ));
+        }
         entries.push(MenuEntry::Separator);
         entries.push(MenuEntry::item(
             t!("shell.copy_id"),
@@ -133,15 +162,23 @@ pub fn GuildSidebar(guild: GuildId) -> impl IntoView {
 fn Category(category: Channel, channels: Vec<Channel>) -> impl IntoView {
     let ctx = use_app();
     let id = category.id;
+    let category_guild = category.guild_id;
     let collapsed = move || ctx.ui.collapsed.with(|c| c.contains(&id));
     let selected = ctx.ui.channel;
     let channels = StoredValue::new(channels);
     view! {
         <div role="group" aria-label=category.name.clone()>
             <button
-                class=move || if collapsed() { "channel-category collapsed" } else { "channel-category" }
+                class=move || format!("{}{}", if collapsed() { "channel-category collapsed" } else { "channel-category" }, crate::screens::channel_settings::dnd::row_class(id))
                 aria-expanded=move || if collapsed() { "false" } else { "true" }
                 on:click=move |_| ctx.ui.collapsed.update(|c| { if !c.remove(&id) { c.insert(id); } })
+                // ── admin workstream: context menu + drag-and-drop ──
+                on:contextmenu=move |ev| crate::screens::channel_settings::open_menu(ctx, id, &ev)
+                draggable=move || if crate::screens::channel_settings::dnd::can_drag(ctx, category_guild) { "true" } else { "false" }
+                on:dragstart=move |ev| crate::screens::channel_settings::dnd::start(&ev, id, true)
+                on:dragend=move |_| crate::screens::channel_settings::dnd::end()
+                on:dragover=move |ev| crate::screens::channel_settings::dnd::over(&ev, id, true)
+                on:drop=move |ev| if let Some(g) = category_guild { crate::screens::channel_settings::dnd::drop(ctx, &ev, g, id, true) }
             >
                 <Icon name=IconName::ChevronDown class="icon-xs chev"/>
                 <span class="ellipsis">{category.name.clone()}</span>
@@ -202,14 +239,22 @@ fn ChannelRow(channel: Channel) -> impl IntoView {
             class=move || {
                 let b = badge();
                 format!(
-                    "channel-item{}{}",
+                    "channel-item{}{}{}",
                     if selected() { " selected" } else { "" },
-                    if b.unread && !is_voice { " unread" } else { "" }
+                    if b.unread && !is_voice { " unread" } else { "" },
+                    crate::screens::channel_settings::dnd::row_class(id)
                 )
             }
             aria-current=move || selected().then_some("page")
             on:click=click
             on:dblclick=move |_| if is_voice { ctx.open_channel(id) }
+            // ── admin workstream: context menu + drag-and-drop ──
+            on:contextmenu=move |ev| crate::screens::channel_settings::open_menu(ctx, id, &ev)
+            draggable=move || if crate::screens::channel_settings::dnd::can_drag(ctx, guild) { "true" } else { "false" }
+            on:dragstart=move |ev| crate::screens::channel_settings::dnd::start(&ev, id, false)
+            on:dragend=move |_| crate::screens::channel_settings::dnd::end()
+            on:dragover=move |ev| crate::screens::channel_settings::dnd::over(&ev, id, false)
+            on:drop=move |ev| if let Some(g) = guild { crate::screens::channel_settings::dnd::drop(ctx, &ev, g, id, false) }
         >
             <Icon name=icon class="icon-sm"/>
             <span class="name">{name}</span>
@@ -217,6 +262,13 @@ fn ChannelRow(channel: Channel) -> impl IntoView {
                 {(!is_voice).then(|| view! {
                     <span class="icon-btn icon-btn-sm" role="button" tabindex="-1" aria-label=t!("shell.invite_people") on:click=invite>
                         <Icon name=IconName::UserPlus class="icon-sm"/>
+                    </span>
+                })}
+                // ── admin workstream: edit channel ──
+                {move || crate::screens::channel_settings::can_edit(ctx, id).then(|| view! {
+                    <span class="icon-btn icon-btn-sm" role="button" tabindex="-1" aria-label=t!("cs.edit_channel")
+                        on:click=move |ev: web_sys::MouseEvent| { ev.stop_propagation(); crate::screens::channel_settings::open_settings(ctx, id, "overview"); }>
+                        <Icon name=IconName::Settings class="icon-sm"/>
                     </span>
                 })}
             </span>

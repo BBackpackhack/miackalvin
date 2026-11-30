@@ -7,5 +7,9 @@ pub mod chat;
 pub mod modals;
 pub mod settings;
 pub mod shell;
+// ── admin workstream ──
+pub mod admin;
+pub mod channel_settings;
+pub mod guild_settings;
 
 pub use shell::channel_icon as sidebar_icon;
