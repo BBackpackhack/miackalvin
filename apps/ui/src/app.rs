@@ -167,7 +167,7 @@ fn install_desktop_bridge(ctx: AppCtx) {
     platform::on_desktop_event("ptt", move |v| {
         ctx.voice.set_ptt(v.as_bool().unwrap_or(false))
     });
-    platform::on_desktop_event("deep-link", move |v| {
+    let open_invite = move |v: serde_json::Value| {
         if let Some(code) = v
             .as_str()
             .and_then(|u| u.strip_prefix("miackalvin://invite/"))
@@ -175,6 +175,24 @@ fn install_desktop_bridge(ctx: AppCtx) {
             .filter(|c| !c.is_empty())
         {
             ctx.ui.modal.set(Some(ModalKind::JoinGuild(Some(code))));
+        }
+    };
+    platform::on_desktop_event("deep-link", open_invite);
+    // The link the app was launched with arrived before this listener existed.
+    platform::desktop_call("deep_link_take", move |links| {
+        for link in links.as_array().into_iter().flatten() {
+            open_invite(link.clone());
+        }
+    });
+    // Linux without a Secret Service: tokens only last until a reboot.
+    platform::desktop_call("keychain_status", move |status| {
+        const SEEN: &str = "keychain_warning_seen";
+        if let Some(text) = status.get("warning").and_then(|w| w.as_str())
+            && platform::kv().get(SEEN).is_none()
+        {
+            platform::kv().set(SEEN, "1");
+            ctx.toaster
+                .warning("You'll be signed out when the computer restarts", text);
         }
     });
 }

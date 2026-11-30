@@ -9,6 +9,15 @@ default-run = "miackalvin-desktop"
 # Built separately from the main workspace (needs system webview libs).
 [workspace]
 
+[features]
+# Serve the bundled UI (`apps/ui/dist`) through the app's custom protocol, as
+# `cargo tauri build` does. Without it the binary loads `build.devUrl`.
+custom-protocol = ["tauri/custom-protocol"]
+# Headless in-process self-test (see `scripts/self-test.sh`). Never enabled for
+# release bundles; even when compiled in it stays inert unless
+# `MIACKALVIN_SELF_TEST=1` is set.
+self-test = ["custom-protocol", "dep:x11rb"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -29,6 +38,9 @@ log = "0.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "2", features = ["v2_40"] }
+linux-keyutils = "0.2"
+# self-test only: synthesise key presses on the (Xvfb) display via XTEST.
+x11rb = { version = "0.13", optional = true, features = ["xtest"] }
 
 [profile.release]
 lto = true

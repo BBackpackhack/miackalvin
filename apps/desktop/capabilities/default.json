@@ -18,6 +18,8 @@
     "allow-secret-delete",
     "allow-set-ptt-shortcut",
     "allow-open-external",
-    "allow-set-tray-status"
+    "allow-set-tray-status",
+    "allow-keychain-status",
+    "allow-deep-link-take"
   ]
 }

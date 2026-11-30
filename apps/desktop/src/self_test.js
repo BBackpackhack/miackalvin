@@ -1,0 +1,450 @@
+// Desktop-shell self-test, evaluated in the main webview by `self_test.rs`
+// once the bundled UI has loaded. Everything goes through
+// `__TAURI_INTERNALS__.invoke`, i.e. the production IPC + ACL path.
+(async () => {
+  'use strict';
+  const CFG = window.__MK_SELFTEST_CONFIG || {};
+  const T = window.__TAURI_INTERNALS__;
+  const results = [];
+  const check = (name, ok, detail) => results.push({ name, ok: ok === true, detail: detail === undefined ? null : detail });
+  // Not verifiable on this machine for reasons outside the shell (reported, not failed).
+  const skip = (name, reason) => results.push({ name, ok: true, skip: true, detail: reason });
+  const errStr = (e) => (e && typeof e === 'object' && 'message' in e ? String(e.message) : typeof e === 'string' ? e : JSON.stringify(e));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const withTimeout = (p, ms, what) =>
+    Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error((what || 'operation') + ' timed out')), ms))]);
+  const waitFor = async (pred, ms) => {
+    const end = Date.now() + ms;
+    for (;;) {
+      try {
+        if (pred()) return true;
+      } catch (_) {
+        /* not yet */
+      }
+      if (Date.now() > end) return false;
+      await sleep(50);
+    }
+  };
+  const report = (extra) =>
+    T.invoke('plugin:event|emit', { event: 'selftest:report', payload: Object.assign({ results }, extra || {}) });
+
+  if (!T || typeof T.invoke !== 'function') {
+    check('ipc: __TAURI_INTERNALS__ present', false, 'missing');
+    return;
+  }
+
+  const invoke = (cmd, args) => T.invoke(cmd, args || {});
+  const attempt = async (cmd, args) => {
+    try {
+      return { ok: true, value: await invoke(cmd, args) };
+    } catch (e) {
+      return { ok: false, error: errStr(e) };
+    }
+  };
+  // Expect success; `verify(value)` returns true or a failure description.
+  const expectOk = async (name, cmd, args, verify) => {
+    const r = await attempt(cmd, args);
+    if (!r.ok) return check(name, false, r.error), undefined;
+    const v = verify ? verify(r.value) : true;
+    check(name, v === true, v === true ? (r.value === null || r.value === undefined ? null : r.value) : v);
+    return r.value;
+  };
+  const expectErr = async (name, cmd, args, re) => {
+    const r = await attempt(cmd, args);
+    check(name, !r.ok && (!re || re.test(r.error)), r.ok ? 'unexpectedly succeeded: ' + JSON.stringify(r.value) : r.error);
+  };
+
+  // Events: record every payload per event name.
+  const events = {};
+  const listen = async (event) => {
+    events[event] = events[event] || [];
+    const handler = T.transformCallback((ev) => events[event].push(ev.payload));
+    await invoke('plugin:event|listen', { event, target: { kind: 'Any' }, handler });
+  };
+
+  // Shell-side helpers (self_test.rs `run_action`).
+  let seq = 0;
+  const pending = new Map();
+  await invoke('plugin:event|listen', {
+    event: 'selftest:action-result',
+    target: { kind: 'Any' },
+    handler: T.transformCallback((ev) => {
+      const p = pending.get(ev.payload.id);
+      if (!p) return;
+      pending.delete(ev.payload.id);
+      ev.payload.ok ? p.resolve(ev.payload.value) : p.reject(new Error(ev.payload.error));
+    }),
+  });
+  const action = (name, args) =>
+    new Promise((resolve, reject) => {
+      const id = ++seq;
+      pending.set(id, { resolve, reject });
+      invoke('plugin:event|emit', { event: 'selftest:action', payload: { id, name, args: args === undefined ? null : args } }).catch(reject);
+      setTimeout(() => pending.delete(id) && reject(new Error('action ' + name + ' timed out')), 45000);
+    });
+
+  const ACL_DENIED = /not allowed|denied/i;
+
+  try {
+    // ── UI boot under the production CSP ────────────────────────────────
+    const booted = await waitFor(() => !document.getElementById('boot') && document.querySelector('.auth'), 30000);
+    check('ui: Leptos app mounted (boot splash replaced by the sign-in screen)', booted, {
+      url: location.href,
+      title: document.title,
+      ms: Math.round(performance.now()),
+    });
+    check('ui: served from the app origin', /^(tauri:\/\/localhost|https?:\/\/tauri\.localhost)(\/|$)/.test(location.href), location.href);
+    check('ui: secure context', window.isSecureContext === true);
+    check('ui: window.__TAURI__ not exposed (withGlobalTauri = false)', typeof window.__TAURI__ === 'undefined');
+    check('ui: Object.prototype frozen (freezePrototype)', Object.isFrozen(Object.prototype));
+
+    const csp = window.__MK_SELFTEST_CSP;
+    check('csp: violation collector installed at document start', Array.isArray(csp));
+    const seen = Array.isArray(csp) ? csp : [];
+    check('csp: no violations while loading and booting the UI', seen.length === 0, seen.slice(0, 10));
+
+    let policy = null;
+    try {
+      policy = (await fetch('/', { cache: 'no-store' })).headers.get('content-security-policy');
+    } catch (e) {
+      policy = 'fetch failed: ' + errStr(e);
+    }
+    const p = policy || '';
+    check(
+      "csp: policy served with the app (script-src 'self' + 'wasm-unsafe-eval', no 'unsafe-eval'/'unsafe-inline' scripts, object-src 'none')",
+      /script-src [^;]*'self'/.test(p) &&
+        /script-src [^;]*'wasm-unsafe-eval'/.test(p) &&
+        !/script-src [^;]*'unsafe-(eval|inline)'/.test(p) &&
+        /object-src 'none'/.test(p) &&
+        /frame-ancestors 'none'/.test(p),
+      policy
+    );
+
+    const before = seen.length;
+    let evalBlocked = false;
+    try {
+      new Function('return 1')();
+    } catch (e) {
+      evalBlocked = e instanceof EvalError || /eval|refused|policy/i.test(String(e));
+    }
+    check('csp: string-to-code (new Function) blocked', evalBlocked);
+    window.__mkInlineRan = false;
+    const s = document.createElement('script');
+    s.textContent = 'window.__mkInlineRan = true;';
+    document.head.appendChild(s);
+    s.remove();
+    check('csp: injected inline <script> not executed', window.__mkInlineRan === false);
+    await waitFor(() => seen.length >= before + 2, 2000);
+    check('csp: the two probes were reported as violations (collector works)', seen.length >= before + 2, seen.slice(before));
+
+    // ── WebRTC / media (WebKitGTK settings + permission policy) ─────────
+    const wk = CFG.platform === 'linux' ? await action('webkit') : null;
+    if (CFG.platform === 'linux') {
+      check(
+        'webkit: shell enabled WebRTC, media stream and MSE in the WebKitGTK settings',
+        !!wk && wk.webrtc === true && wk.media_stream === true && wk.mediasource === true,
+        wk
+      );
+    }
+    check(
+      'media: navigator.mediaDevices.getUserMedia available',
+      !!(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function')
+    );
+    const hasRtc = typeof RTCPeerConnection === 'function';
+    if (!hasRtc && wk && wk.webrtc === true && !CFG.requireWebRtc) {
+      skip(
+        'webrtc: RTCPeerConnection available',
+        'the system WebKitGTK was built without WebRTC: RTCPeerConnection is missing although enable-webrtc is on ' +
+          '(set MIACKALVIN_SELF_TEST_REQUIRE_WEBRTC=1 to fail instead)'
+      );
+    } else {
+      check('webrtc: RTCPeerConnection available', hasRtc);
+    }
+    if (hasRtc) try {
+      const pc = new RTCPeerConnection();
+      pc.addTransceiver('audio');
+      pc.addTransceiver('video');
+      pc.createDataChannel('selftest');
+      const offer = await withTimeout(pc.createOffer(), 10000, 'createOffer');
+      await withTimeout(pc.setLocalDescription(offer), 10000, 'setLocalDescription');
+      const sdp = offer.sdp || '';
+      check(
+        'webrtc: local offer with Opus audio, video and a data channel',
+        /^m=audio /m.test(sdp) && /opus\/48000/i.test(sdp) && /^m=video /m.test(sdp) && /^m=application /m.test(sdp),
+        sdp.split(/\r?\n/).filter((l) => /^m=|rtpmap:\d+ (opus|VP8|VP9|H264)/i.test(l)).join(' | ')
+      );
+      pc.close();
+    } catch (e) {
+      check('webrtc: local offer with Opus audio, video and a data channel', false, errStr(e));
+    }
+    try {
+      const stream = await withTimeout(navigator.mediaDevices.getUserMedia({ audio: true, video: true }), 15000, 'getUserMedia');
+      const tracks = stream.getTracks();
+      check(
+        'media: getUserMedia(audio+video) granted by the shell permission policy',
+        stream.getAudioTracks().length > 0 && stream.getVideoTracks().length > 0,
+        tracks.map((t) => t.kind + ':' + t.label)
+      );
+      tracks.forEach((t) => t.stop());
+    } catch (e) {
+      check('media: getUserMedia(audio+video) granted by the shell permission policy', false, (e && e.name) + ': ' + errStr(e));
+    }
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      check('media: enumerateDevices lists input devices', devices.some((d) => d.kind === 'audioinput'), devices.map((d) => d.kind + ':' + d.label));
+    } catch (e) {
+      check('media: enumerateDevices lists input devices', false, errStr(e));
+    }
+    if (CFG.platform === 'linux') {
+      const log = await action('permission-log');
+      check(
+        'permissions: the media request went through the shell policy (allowed)',
+        log.some((l) => /UserMediaPermissionRequest:allow$/.test(l)),
+        log
+      );
+      // Any other permission request is denied. Pointer lock needs a user gesture
+      // before WebKit even asks, so request it from a real (XTEST) click.
+      const overlay = document.createElement('div');
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:transparent';
+      const outcome = new Promise((resolve) => {
+        document.addEventListener('pointerlockerror', () => resolve('denied'), { once: true });
+        document.addEventListener('pointerlockchange', () => resolve(document.pointerLockElement ? 'granted' : 'released'), { once: true });
+      });
+      let clicked = false;
+      overlay.addEventListener(
+        'click',
+        () => {
+          clicked = true;
+          const r = overlay.requestPointerLock();
+          if (r && typeof r.then === 'function') r.catch(() => {});
+        },
+        { once: true }
+      );
+      document.body.appendChild(overlay);
+      let res;
+      try {
+        await action('click');
+        res = await withTimeout(outcome, 3000, 'pointer lock');
+      } catch (e) {
+        res = errStr(e);
+      }
+      overlay.remove();
+      if (document.pointerLockElement) document.exitPointerLock();
+      const after = await action('permission-log');
+      check(
+        'permissions: other requests are denied by the shell policy (pointer lock from a real click)',
+        clicked && res === 'denied' && after.some((l) => /PointerLockPermissionRequest:deny$/.test(l)),
+        { clicked, res, log: after }
+      );
+    }
+    try {
+      // Notification is the notification plugin's bridge to native notifications (granted on desktop).
+      const perm = await withTimeout(Notification.requestPermission(), 5000, 'requestPermission');
+      check('notifications: Notification API bridged to the native notification plugin', perm === 'granted', perm);
+    } catch (e) {
+      check('notifications: Notification API bridged to the native notification plugin', false, errStr(e));
+    }
+
+    // ── Capability / ACL ────────────────────────────────────────────────
+    {
+      const r = await attempt('self_test_unlisted');
+      check(
+        'acl: registered app command without a permission is rejected before reaching the handler',
+        !r.ok && r.error !== 'reached',
+        r.ok ? 'reached the handler: ' + JSON.stringify(r.value) : r.error
+      );
+    }
+    await expectErr('acl: opener plugin not callable from the UI (only via open_external)', 'plugin:opener|open_url', {}, ACL_DENIED);
+    await expectErr('acl: global-shortcut plugin not callable from the UI', 'plugin:global-shortcut|unregister_all', {}, ACL_DENIED);
+    await expectErr('acl: deep-link scheme registration not callable from the UI', 'plugin:deep-link|register', {}, ACL_DENIED);
+    await expectErr('acl: unknown command rejected', 'no_such_command');
+    await expectOk('acl: granted plugin permission works (autostart:allow-is-enabled)', 'plugin:autostart|is_enabled', {}, (v) =>
+      typeof v === 'boolean' ? true : 'expected a boolean'
+    );
+
+    // ── Keychain ────────────────────────────────────────────────────────
+    const status = await expectOk('keychain: keychain_status', 'keychain_status', {}, (v) =>
+      v && typeof v.backend === 'string' && typeof v.persistent === 'boolean' ? true : 'malformed status'
+    );
+    if (status && CFG.expectKeychain) {
+      check('keychain: expected backend active (' + CFG.expectKeychain + ')', status.backend === CFG.expectKeychain, status);
+    }
+    if (status) {
+      check(
+        'keychain: warning present exactly when tokens are not persistent',
+        status.persistent ? status.warning === null : typeof status.warning === 'string' && status.warning.length > 0,
+        status.warning
+      );
+    }
+    if (status && status.warning) {
+      const shown = await waitFor(() => document.body.innerText.includes(status.warning), 5000);
+      check('ui: the keychain warning is shown to the user (toast)', shown);
+    }
+    const key = 'selftest:' + Date.now() + ':' + Math.random().toString(36).slice(2);
+    await expectOk('keychain: unknown key reads as null', 'secret_get', { key }, (v) => (v === null ? true : 'got ' + JSON.stringify(v)));
+    await expectOk('keychain: secret_set', 'secret_set', { key, value: 'tok-1 ✓ ünïcode' });
+    await expectOk('keychain: secret_get returns the stored value', 'secret_get', { key }, (v) => (v === 'tok-1 ✓ ünïcode' ? true : 'got ' + JSON.stringify(v)));
+    await expectOk('keychain: overwrite', 'secret_set', { key, value: 'tok-2' });
+    await expectOk('keychain: secret_get returns the new value', 'secret_get', { key }, (v) => (v === 'tok-2' ? true : 'got ' + JSON.stringify(v)));
+    await expectOk('keychain: secret_delete', 'secret_delete', { key });
+    await expectOk('keychain: deleted key reads as null', 'secret_get', { key }, (v) => (v === null ? true : 'got ' + JSON.stringify(v)));
+    await expectOk('keychain: deleting a missing key is a no-op', 'secret_delete', { key });
+    await expectErr('keychain: empty key rejected', 'secret_set', { key: '', value: 'x' }, /invalid key/);
+    await expectErr('keychain: control characters in key rejected', 'secret_get', { key: 'a\nb' }, /invalid key/);
+    await expectErr('keychain: oversized value rejected', 'secret_set', { key, value: 'x'.repeat(5000) }, /too large/);
+    await expectErr('keychain: empty value rejected', 'secret_set', { key, value: '' }, /empty value/);
+
+    // ── Push-to-talk global shortcut (real X key events via XTEST) ──────
+    await listen('ptt');
+    const CTRL = 0xffe3, SHIFT = 0xffe1, F9 = 0xffc6;
+    await expectOk('ptt: register Control+Shift+F9', 'set_ptt_shortcut', { accelerator: 'Control+Shift+F9' });
+    await expectOk('ptt: re-registering the same shortcut is a no-op', 'set_ptt_shortcut', { accelerator: 'Control+Shift+F9' });
+    try {
+      await action('press-keys', [CTRL, SHIFT, F9]);
+      const got = await waitFor(() => events.ptt.includes(true) && events.ptt.includes(false), 3000);
+      check('ptt: key press / release on the X display emit ptt true / false', got && events.ptt[0] === true, events.ptt.slice());
+    } catch (e) {
+      check('ptt: key press / release on the X display emit ptt true / false', false, errStr(e));
+    }
+    await expectErr('ptt: invalid accelerator rejected', 'set_ptt_shortcut', { accelerator: 'Control+Shift+Nope' }, /invalid shortcut/);
+    try {
+      events.ptt.length = 0;
+      await action('press-keys', [CTRL, SHIFT, F9]);
+      const fired = await waitFor(() => events.ptt.length > 0, 1500);
+      check('ptt: invalid accelerator left the existing shortcut registered', fired, events.ptt.slice());
+    } catch (e) {
+      check('ptt: invalid accelerator left the existing shortcut registered', false, errStr(e));
+    }
+    // Another application already holds Control+Shift+F10.
+    const F10 = 0xffc7;
+    try {
+      await action('grab-key', F10);
+      await expectErr(
+        'ptt: a shortcut held by another application is reported as an error',
+        'set_ptt_shortcut',
+        { accelerator: 'Control+Shift+F10' },
+        /couldn't register shortcut/
+      );
+      events.ptt.length = 0;
+      await action('press-keys', [CTRL, SHIFT, F9]);
+      const fired = await waitFor(() => events.ptt.includes(true) && events.ptt.includes(false), 2000);
+      check('ptt: the previous shortcut is restored after a failed registration', fired, events.ptt.slice());
+    } catch (e) {
+      check('ptt: conflicting shortcut', false, errStr(e));
+    } finally {
+      await action('release-grab').catch(() => {});
+    }
+    await expectOk('ptt: UI accelerator format accepted (Control+Alt+Shift+Super+KeyV)', 'set_ptt_shortcut', {
+      accelerator: 'Control+Alt+Shift+Super+KeyV',
+    });
+    await expectOk('ptt: clear', 'set_ptt_shortcut', { accelerator: null });
+    try {
+      events.ptt.length = 0;
+      await action('press-keys', [CTRL, SHIFT, F9]);
+      const fired = await waitFor(() => events.ptt.length > 0, 1000);
+      check('ptt: no events after clearing', !fired, events.ptt.slice());
+    } catch (e) {
+      check('ptt: no events after clearing', false, errStr(e));
+    }
+
+    // ── Tray ────────────────────────────────────────────────────────────
+    await listen('tray-action');
+    const tray = () => action('tray');
+    await expectOk('tray: set_tray_status with the UI payload {unread: true, mentions: 0}', 'set_tray_status', { unread: true, mentions: 0 });
+    let t = await tray();
+    check('tray: tray icon exists', t.tray === true, t);
+    check('tray: unread → dot indicator + tooltip', t.indicator === 'unread' && t.tooltip === 'Miackalvin — unread messages', t);
+    await expectOk('tray: set_tray_status with counts {unread: 5, mentions: 2}', 'set_tray_status', { unread: 5, mentions: 2 });
+    t = await tray();
+    check('tray: mentions → mention indicator + tooltip', t.indicator === 'mention' && t.tooltip === 'Miackalvin — 2 mentions', t);
+    await expectOk('tray: clear', 'set_tray_status', { unread: false, mentions: 0 });
+    t = await tray();
+    check('tray: cleared → plain icon', t.indicator === 'none' && t.tooltip === 'Miackalvin', t);
+    await expectErr('tray: malformed payload rejected', 'set_tray_status', { unread: 'lots', mentions: -1 });
+    await action('tray-menu', 'mute');
+    await action('tray-menu', 'deafen');
+    check(
+      'tray: menu actions reach the UI as tray-action events',
+      await waitFor(() => events['tray-action'].length >= 2, 2000),
+      events['tray-action'].slice()
+    );
+    check('tray: payloads are toggle-mute / toggle-deafen', JSON.stringify(events['tray-action']) === '["toggle-mute","toggle-deafen"]');
+
+    // ── Close to tray ───────────────────────────────────────────────────
+    try {
+      const visibleAfterClose = await action('close-main');
+      check('window: closing the main window hides it to the tray (app keeps running)', visibleAfterClose === false, visibleAfterClose);
+      await action('tray-menu', 'show');
+      check('window: tray "Open Miackalvin" shows it again', await action('main-visible'), null);
+    } catch (e) {
+      check('window: close to tray', false, errStr(e));
+    }
+
+    // ── Autostart (writes only inside the throwaway HOME) ───────────────
+    await expectOk('autostart: enable', 'plugin:autostart|enable');
+    await expectOk('autostart: reports enabled', 'plugin:autostart|is_enabled', {}, (v) => (v === true ? true : 'got ' + v));
+    {
+      const entries = await action('autostart-entry');
+      check(
+        'autostart: login entry starts the app minimised to the tray',
+        entries.length === 1 && /^Exec=.*--minimized/m.test(entries[0].text),
+        entries
+      );
+    }
+    await expectOk('autostart: disable', 'plugin:autostart|disable');
+    await expectOk('autostart: reports disabled', 'plugin:autostart|is_enabled', {}, (v) => (v === false ? true : 'got ' + v));
+
+    // ── open_external ───────────────────────────────────────────────────
+    for (const bad of ['javascript:alert(1)', ' JavaScript:alert(1)', 'file:///etc/passwd', 'data:text/html,<script>alert(1)</script>', 'tauri://localhost/', 'ftp://example.com/']) {
+      await expectErr('open_external: rejects ' + JSON.stringify(bad), 'open_external', { url: bad }, /scheme not allowed|invalid url/);
+    }
+    await expectOk('open_external: accepts https', 'open_external', { url: 'https://example.com/a b?q="x"' });
+    await expectOk('open_external: accepts mailto', 'open_external', { url: 'mailto:someone@example.com' });
+    const opened = await action('opened');
+    check(
+      'open_external: only the accepted links reached the (stubbed) system opener, normalised',
+      JSON.stringify(opened) === JSON.stringify(['https://example.com/a%20b?q=%22x%22', 'mailto:someone@example.com']),
+      opened
+    );
+
+    // ── Deep links + single instance ────────────────────────────────────
+    await listen('deep-link');
+    const dl = await expectOk('deep-link: deep_link_take', 'deep_link_take', {}, (v) => (Array.isArray(v) ? true : 'not an array'));
+    if (CFG.coldLink) {
+      const log = await action('deep-links');
+      check(
+        'deep-link: launch argument delivered to the UI once via deep_link_take (cold start)',
+        log.taken.filter((l) => l === CFG.coldLink).length === 1,
+        { expected: CFG.coldLink, takenNow: dl, log }
+      );
+      check('deep-link: the UI itself took the cold-start link at boot', Array.isArray(dl) && dl.length === 0, dl);
+    }
+    try {
+      const code = await action('second-instance', ['miackalvin://invite/abc']);
+      check('single-instance: second launch forwards its arguments and exits 0', code === 0, code);
+      const got = await waitFor(() => events['deep-link'].includes('miackalvin://invite/abc'), 5000);
+      check('deep-link: miackalvin://invite/abc from a second instance reaches the UI', got, events['deep-link'].slice());
+      events['deep-link'].length = 0;
+      for (const bad of ['miackalvin://invite/../../etc/passwd', 'miackalvin://evil/abc', 'miackalvin://invite/a%20b']) {
+        const c = await action('second-instance', [bad]);
+        check('single-instance: second launch with ' + bad + ' exits 0', c === 0, c);
+      }
+      const leaked = await waitFor(() => events['deep-link'].length > 0, 1500);
+      check('deep-link: malformed links are dropped', !leaked, events['deep-link'].slice());
+      const again = await attempt('deep_link_take');
+      check('deep-link: nothing queued once the UI has taken over', again.ok && Array.isArray(again.value) && again.value.length === 0, again);
+    } catch (e) {
+      check('deep-link / single-instance', false, errStr(e));
+    }
+
+    // ── Navigation guard (last: a failure navigates away and the watchdog reports it) ──
+    location.assign('https://example.org/escaped-link');
+    await sleep(1500);
+    check('navigation: webview stays on the app when a page tries to navigate away', /^(tauri:|https?:\/\/tauri\.localhost)/.test(location.href), location.href);
+    const opened2 = await action('opened');
+    check('navigation: the escaped link is handed to the system browser instead', opened2.includes('https://example.org/escaped-link'), opened2);
+  } catch (e) {
+    check('self-test script', false, errStr(e) + (e && e.stack ? '\n' + e.stack : ''));
+  }
+  await report({ config: CFG, userAgent: navigator.userAgent });
+})();
