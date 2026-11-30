@@ -1,5 +1,6 @@
 [package]
 name = "miackalvin-client-core"
+description = "Platform-agnostic Miackalvin client: typed HTTP API, realtime gateway and normalised state store"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,3 +9,62 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+miackalvin-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+futures.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+url.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+bitflags.workspace = true
+serde_urlencoded = "0.7"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { version = "1", features = ["rt", "time", "sync", "macros", "net"] }
+reqwest = { workspace = true, features = ["multipart"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+rand.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+chrono = { workspace = true, features = ["wasmbind"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+gloo-timers = { version = "0.3", features = ["futures"] }
+web-sys = { version = "0.3", features = [
+    "Window",
+    "Document",
+    "HtmlDocument",
+    "Location",
+    "Storage",
+    "WebSocket",
+    "BinaryType",
+    "MessageEvent",
+    "CloseEvent",
+    "Event",
+    "Blob",
+    "BlobPropertyBag",
+    "File",
+    "FormData",
+    "Headers",
+    "Request",
+    "RequestInit",
+    "RequestCredentials",
+    "RequestMode",
+    "Response",
+    "XmlHttpRequest",
+    "XmlHttpRequestUpload",
+    "XmlHttpRequestEventTarget",
+    "XmlHttpRequestResponseType",
+    "ProgressEvent",
+] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+miackalvin-server = { path = "../../server" }
+tokio = { version = "1", features = ["full"] }
+sqlx.workspace = true
+axum.workspace = true
+base32.workspace = true
