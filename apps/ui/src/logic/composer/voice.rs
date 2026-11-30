@@ -141,7 +141,10 @@ mod tests {
 
     #[test]
     fn formats_and_rates() {
-        assert_eq!(pick_format(|m| m.starts_with("audio/webm")), Some(("audio/webm;codecs=opus", "webm")));
+        assert_eq!(
+            pick_format(|m| m.starts_with("audio/webm")),
+            Some(("audio/webm;codecs=opus", "webm"))
+        );
         assert_eq!(pick_format(|_| true).map(|f| f.1), Some("ogg"));
         assert_eq!(pick_format(|_| false), None);
         assert_eq!(next_rate(1.0), 1.5);

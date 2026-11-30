@@ -5,6 +5,8 @@
 pub mod auth;
 pub mod chat;
 pub mod modals;
+// composer workstream: emoji / sticker / GIF pickers.
+pub mod pickers;
 pub mod settings;
 pub mod shell;
 

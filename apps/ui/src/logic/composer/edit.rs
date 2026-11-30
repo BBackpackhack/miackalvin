@@ -247,7 +247,11 @@ fn continuation(line: &str) -> Option<(String, String, &str)> {
     let pad = &rest[..indent];
     for b in ["- ", "* "] {
         if let Some(content) = body.strip_prefix(b) {
-            return Some((format!("{quote}{pad}{b}"), format!("{quote}{pad}{b}"), content));
+            return Some((
+                format!("{quote}{pad}{b}"),
+                format!("{quote}{pad}{b}"),
+                content,
+            ));
         }
     }
     let digits = body.len() - body.trim_start_matches(|c: char| c.is_ascii_digit()).len();
@@ -485,7 +489,10 @@ mod tests {
 
     #[test]
     fn links() {
-        assert_eq!(link("see docs", 4, 8, "https://d.io").text, "see [docs](https://d.io)");
+        assert_eq!(
+            link("see docs", 4, 8, "https://d.io").text,
+            "see [docs](https://d.io)"
+        );
         assert_eq!(link("a ", 2, 2, "https://x.y").text, "a https://x.y");
     }
 
@@ -557,7 +564,10 @@ mod tests {
         assert_eq!(e.text, "```py\nlet a;\n```");
         assert_eq!(e.start, 8);
         let b = code_block_at("```\nx\n```", 4).unwrap();
-        assert_eq!(set_code_lang("```\nx\n```", &b, "go", 4).text, "```go\nx\n```");
+        assert_eq!(
+            set_code_lang("```\nx\n```", &b, "go", 4).text,
+            "```go\nx\n```"
+        );
     }
 
     #[test]

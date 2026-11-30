@@ -1,6 +1,8 @@
 //! Poll creator: form state → validated `NewPoll` (mirrors the server rules).
 
-use miackalvin_proto::limits::{POLL_ANSWER_MAX, POLL_ANSWERS_MAX, POLL_DURATION_MAX_HOURS, POLL_QUESTION_MAX};
+use miackalvin_proto::limits::{
+    POLL_ANSWER_MAX, POLL_ANSWERS_MAX, POLL_DURATION_MAX_HOURS, POLL_QUESTION_MAX,
+};
 use miackalvin_proto::models::ReactionEmoji;
 use miackalvin_proto::rest::{NewPoll, NewPollAnswer};
 use miackalvin_proto::validate::display_text;
@@ -113,7 +115,9 @@ mod tests {
     fn builds_valid_poll() {
         let mut d = draft("  Lunch? ", &["Pizza", " ", "Sushi "]);
         d.multiselect = true;
-        d.answers[0].1 = Some(ReactionEmoji::Unicode { value: "🍕".into() });
+        d.answers[0].1 = Some(ReactionEmoji::Unicode {
+            value: "🍕".into()
+        });
         let p = d.build().unwrap();
         assert_eq!(p.question, "Lunch?");
         assert_eq!(p.answers.len(), 2, "blank answers dropped");

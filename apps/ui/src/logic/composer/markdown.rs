@@ -384,7 +384,10 @@ fn link_len(s: &str) -> usize {
         .unwrap_or(s.len());
     while end > scheme {
         let last = s[..end].chars().next_back().unwrap_or(' ');
-        if matches!(last, '.' | ',' | '!' | '?' | ':' | ';' | '\'' | '*' | '_' | '~' | '|') {
+        if matches!(
+            last,
+            '.' | ',' | '!' | '?' | ':' | ';' | '\'' | '*' | '_' | '~' | '|'
+        ) {
             end -= last.len_utf8();
         } else if last == ')' && s[..end].matches(')').count() > s[..end].matches('(').count() {
             end -= 1;
@@ -479,15 +482,10 @@ impl<'a> Inline<'a> {
             let Some(c) = first_char(rest) else { break };
             match c {
                 '\\' => {
-                    if let Some(n) = rest[1..].chars().next().filter(char::is_ascii_punctuation)
-                    {
+                    if let Some(n) = rest[1..].chars().next().filter(char::is_ascii_punctuation) {
                         flush(out, text_start, i);
                         out.push(Span::new(SpanKind::Marker, style, "\\"));
-                        out.push(Span::new(
-                            SpanKind::Text,
-                            style,
-                            &rest[1..1 + n.len_utf8()],
-                        ));
+                        out.push(Span::new(SpanKind::Text, style, &rest[1..1 + n.len_utf8()]));
                         i += 1 + n.len_utf8();
                         text_start = i;
                         continue;
@@ -553,8 +551,7 @@ impl<'a> Inline<'a> {
                 }
                 '@' if is_boundary(prev_char(s, i)) => {
                     for word in ["@everyone", "@here"] {
-                        if rest.starts_with(word) && is_boundary(first_char(&rest[word.len()..]))
-                        {
+                        if rest.starts_with(word) && is_boundary(first_char(&rest[word.len()..])) {
                             flush(out, text_start, i);
                             out.push(Span::new(SpanKind::Text, style | Style::MENTION, word));
                             i += word.len();
@@ -704,7 +701,10 @@ mod tests {
 
     #[test]
     fn nesting() {
-        assert_eq!(texts("**bold *both* b**", Style::BOLD | Style::ITALIC), vec!["both"]);
+        assert_eq!(
+            texts("**bold *both* b**", Style::BOLD | Style::ITALIC),
+            vec!["both"]
+        );
         assert_eq!(texts("***x***", Style::BOLD | Style::ITALIC), vec!["x"]);
         assert_eq!(texts("*a **b** c*", Style::ITALIC), vec!["a ", "b", " c"]);
         assert_eq!(texts("*a **b** c*", Style::BOLD), vec!["b"]);
@@ -749,9 +749,15 @@ mod tests {
         assert!(texts(src, Style::ITALIC).is_empty());
         assert_eq!(texts(src, Style::BOLD), vec!["b"]);
         // Unclosed block runs to the end.
-        assert_eq!(kinds("```\na\nb"), vec![LineKind::FenceOpen, LineKind::Code, LineKind::Code]);
+        assert_eq!(
+            kinds("```\na\nb"),
+            vec![LineKind::FenceOpen, LineKind::Code, LineKind::Code]
+        );
         // Fence opened mid-line.
-        assert_eq!(kinds("look ```\ncode\n```"), vec![LineKind::Plain, LineKind::Code, LineKind::FenceClose]);
+        assert_eq!(
+            kinds("look ```\ncode\n```"),
+            vec![LineKind::Plain, LineKind::Code, LineKind::FenceClose]
+        );
     }
 
     #[test]
@@ -792,14 +798,21 @@ mod tests {
             assert_eq!(&src[s..e], c.markdown());
         }
         assert!(Doc::parse("<@nope> <:x:1>").chips().is_empty());
-        let links: Vec<String> = spans("go https://a.b/c?d=1. and <https://e.f> or [site](https://g.h)")
-            .into_iter()
-            .filter(|(k, _, _)| *k == SpanKind::Link)
-            .map(|(_, _, s)| s)
-            .collect();
-        assert_eq!(links, vec!["https://a.b/c?d=1", "<https://e.f>", "](https://g.h)"]);
+        let links: Vec<String> =
+            spans("go https://a.b/c?d=1. and <https://e.f> or [site](https://g.h)")
+                .into_iter()
+                .filter(|(k, _, _)| *k == SpanKind::Link)
+                .map(|(_, _, s)| s)
+                .collect();
+        assert_eq!(
+            links,
+            vec!["https://a.b/c?d=1", "<https://e.f>", "](https://g.h)"]
+        );
         assert_eq!(texts("[site](https://g.h)", Style::LINK), vec!["site"]);
-        assert_eq!(texts("hey @everyone and @here!", Style::MENTION), vec!["@everyone", "@here"]);
+        assert_eq!(
+            texts("hey @everyone and @here!", Style::MENTION),
+            vec!["@everyone", "@here"]
+        );
         assert!(texts("mail@everyone.com", Style::MENTION).is_empty());
     }
 
@@ -832,11 +845,15 @@ mod tests {
         let alphabet: Vec<char> = "ab *_~|`<>@#:&[]()\\\n-1.h t p s/é🦀".chars().collect();
         let mut seed: u64 = 0x5eed;
         for _ in 0..3000 {
-            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             let len = (seed >> 33) as usize % 40;
             let mut s = String::new();
             for _ in 0..len {
-                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                seed = seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
                 s.push(alphabet[(seed >> 33) as usize % alphabet.len()]);
             }
             roundtrip(&s);
@@ -845,7 +862,10 @@ mod tests {
 
     #[test]
     fn style_classes() {
-        assert_eq!((Style::BOLD | Style::CODE).classes(), vec!["md-b", "md-code"]);
+        assert_eq!(
+            (Style::BOLD | Style::CODE).classes(),
+            vec!["md-b", "md-code"]
+        );
         assert!(Style::NONE.classes().is_empty());
         assert!(Doc::parse("").is_empty());
         assert!(!Doc::parse("a").is_empty());

@@ -1,12 +1,18 @@
 //! Slash commands: matching `/name` against the guild's commands and turning
 //! the option form into `InteractionOptionValue`s for `POST /interactions`.
 
-use miackalvin_proto::models::{ApplicationCommand, CommandOption, CommandOptionKind, InteractionOptionValue};
+use miackalvin_proto::models::{
+    ApplicationCommand, CommandOption, CommandOptionKind, InteractionOptionValue,
+};
 use serde_json::Value;
 use std::collections::HashMap;
 
 /// Commands whose name matches the typed prefix, best first.
-pub fn matching<'a>(commands: &'a [ApplicationCommand], query: &str, limit: usize) -> Vec<&'a ApplicationCommand> {
+pub fn matching<'a>(
+    commands: &'a [ApplicationCommand],
+    query: &str,
+    limit: usize,
+) -> Vec<&'a ApplicationCommand> {
     let q = query.trim().to_lowercase();
     let mut out: Vec<(u8, &ApplicationCommand)> = commands
         .iter()
@@ -177,8 +183,15 @@ mod tests {
 
     #[test]
     fn matching_and_typed() {
-        let cmds = vec![cmd("roll", vec![]), cmd("remind", vec![]), cmd("poll", vec![])];
-        let m: Vec<&str> = matching(&cmds, "r", 5).iter().map(|c| c.name.as_str()).collect();
+        let cmds = vec![
+            cmd("roll", vec![]),
+            cmd("remind", vec![]),
+            cmd("poll", vec![]),
+        ];
+        let m: Vec<&str> = matching(&cmds, "r", 5)
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
         assert_eq!(m, vec!["remind", "roll"]);
         assert_eq!(matching(&cmds, "roll", 5)[0].name, "roll");
         assert_eq!(matching(&cmds, "oll", 5).len(), 2);
@@ -208,7 +221,10 @@ mod tests {
         let uid = uuid::Uuid::from_u128(77);
         v.insert("for".to_string(), uid.to_string());
         let out = build(&c, None, &v).unwrap();
-        let vals: Vec<(&str, Value)> = out.iter().map(|o| (o.name.as_str(), o.value.clone())).collect();
+        let vals: Vec<(&str, Value)> = out
+            .iter()
+            .map(|o| (o.name.as_str(), o.value.clone()))
+            .collect();
         assert_eq!(
             vals,
             vec![
@@ -238,7 +254,11 @@ mod tests {
         assert_eq!(errs.len(), 2);
         v.insert("n".into(), "2".into());
         v.insert("where".into(), String::new());
-        assert_eq!(build(&c, None, &v).unwrap().len(), 1, "optional empty skipped");
+        assert_eq!(
+            build(&c, None, &v).unwrap().len(),
+            1,
+            "optional empty skipped"
+        );
     }
 
     #[test]
@@ -256,7 +276,10 @@ mod tests {
         ];
         let mut sub = opt(CommandOptionKind::SubCommand, "paint", false);
         sub.options = vec![color];
-        let c = cmd("art", vec![sub, opt(CommandOptionKind::SubCommand, "erase", false)]);
+        let c = cmd(
+            "art",
+            vec![sub, opt(CommandOptionKind::SubCommand, "erase", false)],
+        );
         assert_eq!(subcommands(&c).len(), 2);
         assert!(build(&c, None, &HashMap::new()).is_err());
         let mut v = HashMap::new();
@@ -266,10 +289,17 @@ mod tests {
         assert_eq!(out[0].name, "paint");
         assert_eq!(out[0].options[0].value, Value::String("red".into()));
         v.insert("color".into(), "10".into());
-        assert_eq!(build(&c, Some("paint"), &v).unwrap()[0].options[0].value, Value::from(10));
+        assert_eq!(
+            build(&c, Some("paint"), &v).unwrap()[0].options[0].value,
+            Value::from(10)
+        );
         v.insert("color".into(), "\"blue\"".into());
         assert!(build(&c, Some("paint"), &v).is_err());
-        assert!(build(&c, Some("erase"), &HashMap::new()).unwrap()[0].options.is_empty());
+        assert!(
+            build(&c, Some("erase"), &HashMap::new()).unwrap()[0]
+                .options
+                .is_empty()
+        );
         assert_eq!(fields(&c, Some("paint")).len(), 1);
         assert!(fields(&c, None).is_empty());
     }

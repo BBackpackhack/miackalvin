@@ -51,7 +51,10 @@ pub fn parse_message(content: &str, instance_roots: &[&str]) -> Option<GifRef> {
         .strip_prefix('<')
         .and_then(|s| s.strip_suffix('>'))
         .unwrap_or(t);
-    if t.is_empty() || t.chars().any(|c| c.is_whitespace() || c == '<' || c == '>' || c == '"') {
+    if t.is_empty()
+        || t.chars()
+            .any(|c| c.is_whitespace() || c == '<' || c == '>' || c == '"')
+    {
         return None;
     }
     let root = instance_roots
@@ -65,7 +68,11 @@ pub fn parse_message(content: &str, instance_roots: &[&str]) -> Option<GifRef> {
     }
     if let Some(file) = path.strip_prefix("/media/gif/") {
         let (stem, ext) = file.rsplit_once('.')?;
-        let safe = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        let safe = |s: &str| {
+            !s.is_empty()
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        };
         if !safe(stem) || !safe(ext) || stem.ends_with("_t") {
             return None;
         }
@@ -162,7 +169,10 @@ mod tests {
 
     #[test]
     fn titles() {
-        assert_eq!(title_from_filename("party-cat_dance.gif"), "party cat dance");
+        assert_eq!(
+            title_from_filename("party-cat_dance.gif"),
+            "party cat dance"
+        );
         assert_eq!(title_from_filename("noext"), "noext");
         assert_eq!(title_from_filename(".gif"), "");
     }

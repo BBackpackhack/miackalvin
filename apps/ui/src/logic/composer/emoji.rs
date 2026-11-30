@@ -97,6 +97,21 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// The shortcode best matching `query` (prefix match first), else the primary one.
+    pub fn shortcode_for(&self, query: &str) -> String {
+        let q = query.trim().trim_matches(':').to_lowercase();
+        self.shortcodes
+            .iter()
+            .find(|s| !q.is_empty() && s.starts_with(&q))
+            .or_else(|| {
+                self.shortcodes
+                    .iter()
+                    .find(|s| !q.is_empty() && s.contains(&q))
+            })
+            .map(|s| (*s).to_string())
+            .unwrap_or_else(|| self.shortcode())
+    }
+
     /// Primary `:shortcode:` (falls back to a slug of the name).
     pub fn shortcode(&self) -> String {
         self.shortcodes
@@ -168,7 +183,7 @@ pub fn search(query: &str, limit: usize) -> Vec<&'static Entry> {
 }
 
 fn score(e: &Entry, q: &str, words: &[&str]) -> Option<u8> {
-    if e.shortcodes.iter().any(|s| *s == q) {
+    if e.shortcodes.contains(&q) {
         return Some(0);
     }
     if e.shortcodes.iter().any(|s| s.starts_with(q)) {
@@ -391,8 +406,16 @@ mod tests {
             assert!(category(i).count() > 0);
         }
         assert!(idx.iter().any(|e| e.glyph == "🦀"));
-        assert!(idx.iter().find(|e| e.glyph == "👍").is_some_and(|e| e.tones));
-        assert!(idx.iter().find(|e| e.glyph == "😎").is_some_and(|e| !e.tones));
+        assert!(
+            idx.iter()
+                .find(|e| e.glyph == "👍")
+                .is_some_and(|e| e.tones)
+        );
+        assert!(
+            idx.iter()
+                .find(|e| e.glyph == "😎")
+                .is_some_and(|e| !e.tones)
+        );
     }
 
     #[test]
@@ -417,8 +440,15 @@ mod tests {
         assert_eq!(with_tone("😎", 3), "😎");
         assert_eq!(shortcode_of("👍🏽"), Some("+1"));
         assert_eq!(name_of("🦀"), Some("crab"));
-        let e = index().iter().find(|e| e.glyph == "🦀").map(Entry::shortcode);
+        let e = index()
+            .iter()
+            .find(|e| e.glyph == "🦀")
+            .map(Entry::shortcode);
         assert_eq!(e.as_deref(), Some("crab"));
+        let up = index().iter().find(|e| e.glyph == "👍").unwrap();
+        assert_eq!(up.shortcode(), "+1");
+        assert_eq!(up.shortcode_for("thumbsu"), "thumbsup");
+        assert_eq!(up.shortcode_for(""), "+1");
     }
 
     #[test]
@@ -431,7 +461,9 @@ mod tests {
         };
         assert_eq!(c.markdown(), format!("<a:party:{id}>"));
         assert_eq!(c.key(), format!("party:{id}"));
-        assert!(matches!(Picked::from_key(&c.key()), Some(Picked::Custom { name, .. }) if name == "party"));
+        assert!(
+            matches!(Picked::from_key(&c.key()), Some(Picked::Custom { name, .. }) if name == "party")
+        );
         let u = Picked::Unicode("🎉".into());
         assert_eq!(u.markdown(), "🎉");
         assert_eq!(Picked::from_key("🎉"), Some(u));
@@ -475,9 +507,16 @@ mod tests {
         let r1 = RoleId(uuid::Uuid::from_u128(10));
         let r2 = RoleId(uuid::Uuid::from_u128(11));
         assert_eq!(custom_usable(g, &[], &[], Some(g), false), Usable::Yes);
-        assert_eq!(custom_usable(g, &[], &[], Some(other), false), Usable::External);
+        assert_eq!(
+            custom_usable(g, &[], &[], Some(other), false),
+            Usable::External
+        );
         assert_eq!(custom_usable(g, &[], &[], Some(other), true), Usable::Yes);
-        assert_eq!(custom_usable(g, &[], &[], None, true), Usable::Yes, "DMs allow external");
+        assert_eq!(
+            custom_usable(g, &[], &[], None, true),
+            Usable::Yes,
+            "DMs allow external"
+        );
         assert_eq!(custom_usable(g, &[r1], &[r2], Some(g), true), Usable::Roles);
         assert_eq!(custom_usable(g, &[r1], &[r1], Some(g), false), Usable::Yes);
         assert_eq!(
