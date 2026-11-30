@@ -89,7 +89,7 @@ pub fn DiscoveryPage() -> impl IntoView {
                     offset: Some(offset),
                 })
                 .await;
-            if seq.get_value() != mine {
+            if seq.try_get_value() != Some(mine) {
                 return;
             }
             loading.set(false);
@@ -116,7 +116,7 @@ pub fn DiscoveryPage() -> impl IntoView {
         let mine = generation.get_value();
         set_timeout(
             move || {
-                if generation.get_value() == mine {
+                if generation.try_get_value() == Some(mine) {
                     load(true);
                 }
             },
@@ -131,7 +131,7 @@ pub fn DiscoveryPage() -> impl IntoView {
                 <div class="channel-title"><Icon name=IconName::Compass/><h1>{t!("cm.discovery.title")}</h1></div>
                 <div class="spacer"></div>
                 <Button size=Size::Sm variant=Variant::Secondary icon=IconName::Link on_click=move |_| ctx.ui.modal.set(Some(ModalKind::JoinGuild(None)))>{t!("cm.discovery.have_invite")}</Button>
-                <IconButton icon=IconName::X label=t!("common.close") on_click=move |_| community().discovery.set(false)/>
+                <IconButton icon=IconName::X label=t!("common.close") on_click=move |_| community().close_discovery()/>
             </header>
             <div class="cm-discovery-scroll">
                 <div class="cm-discovery-hero">

@@ -9,7 +9,7 @@ use crate::screens::chat::{Composer, MessageList};
 use crate::state::{AppCtx, use_app};
 use crate::t;
 use leptos::prelude::*;
-use miackalvin_client_core::store::Slices;
+use miackalvin_client_core::store::{Slices, Store};
 use miackalvin_proto::gateway::Event;
 use miackalvin_proto::ids_time::timestamp_of;
 use miackalvin_proto::models::{
@@ -40,9 +40,20 @@ fn set_member(thread: ChannelId, v: bool) {
     });
 }
 
-/// "12 messages · 3 hours ago".
-fn activity_line(ch: &Channel) -> String {
-    let n = ch.thread.as_ref().map(|t| t.message_count).unwrap_or(0);
+/// "12 messages · 3 hours ago". The server's count only refreshes on thread
+/// updates, so a loaded window can know better.
+fn activity_line(s: &Store, ch: &Channel) -> String {
+    let loaded = s
+        .messages(ch.id)
+        .filter(|w| w.loaded)
+        .map(|w| w.messages.len() as u32)
+        .unwrap_or(0);
+    let n = ch
+        .thread
+        .as_ref()
+        .map(|t| t.message_count)
+        .unwrap_or(0)
+        .max(loaded);
     let last = ch
         .last_message_id
         .map(|m| timestamp_of(m.0))
@@ -234,10 +245,13 @@ fn ThreadIndicator(thread: ChannelId) -> impl IntoView {
     }
     let info = move || {
         ctx.clock.track();
-        ctx.store(Slices::CHANNELS | Slices::READ_STATES, |s| {
-            s.channel(thread)
-                .map(|c| (c.name.clone(), activity_line(c), s.is_unread(thread)))
-        })
+        ctx.store(
+            Slices::CHANNELS | Slices::READ_STATES | Slices::MESSAGES,
+            |s| {
+                s.channel(thread)
+                    .map(|c| (c.name.clone(), activity_line(s, c), s.is_unread(thread)))
+            },
+        )
     };
     move || {
         info().map(|(name, line, unread)| {
@@ -582,30 +596,33 @@ pub fn ThreadsBrowser(channel: ChannelId) -> impl IntoView {
     let list = move || {
         let archived = tab.get() == "archived";
         ctx.clock.track();
-        ctx.store(Slices::CHANNELS | Slices::READ_STATES, |s| {
-            let mut v: Vec<(ChannelId, String, String, bool, bool, bool)> = s
-                .channels()
-                .filter(|c| c.parent_id == Some(channel) && c.kind.is_thread())
-                .filter(|c| c.thread.as_ref().is_some_and(|t| t.archived) == archived)
-                .map(|c| {
-                    (
-                        c.id,
-                        c.name.clone(),
-                        activity_line(c),
-                        s.is_unread(c.id),
-                        c.thread.as_ref().is_some_and(|t| t.locked),
-                        c.kind == ChannelKind::PrivateThread,
-                    )
-                })
-                .collect();
-            let last = |id: &ChannelId| {
-                s.channel(*id)
-                    .and_then(|c| c.last_message_id)
-                    .map_or(id.0, |m| m.0)
-            };
-            v.sort_by_key(|x| std::cmp::Reverse(last(&x.0)));
-            v
-        })
+        ctx.store(
+            Slices::CHANNELS | Slices::READ_STATES | Slices::MESSAGES,
+            |s| {
+                let mut v: Vec<(ChannelId, String, String, bool, bool, bool)> = s
+                    .channels()
+                    .filter(|c| c.parent_id == Some(channel) && c.kind.is_thread())
+                    .filter(|c| c.thread.as_ref().is_some_and(|t| t.archived) == archived)
+                    .map(|c| {
+                        (
+                            c.id,
+                            c.name.clone(),
+                            activity_line(s, c),
+                            s.is_unread(c.id),
+                            c.thread.as_ref().is_some_and(|t| t.locked),
+                            c.kind == ChannelKind::PrivateThread,
+                        )
+                    })
+                    .collect();
+                let last = |id: &ChannelId| {
+                    s.channel(*id)
+                        .and_then(|c| c.last_message_id)
+                        .map_or(id.0, |m| m.0)
+                };
+                v.sort_by_key(|x| std::cmp::Reverse(last(&x.0)));
+                v
+            },
+        )
     };
     let can_create = can(&ctx, channel, Permissions::CREATE_PUBLIC_THREADS);
     let tabs = Signal::derive(move || {

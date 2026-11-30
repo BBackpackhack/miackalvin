@@ -29,6 +29,8 @@
 .cm-panel-head .pill-tag { flex: none; }
 .cm-panel-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-2) var(--sp-3) var(--sp-4); }
 .cm-panel-chips { padding: var(--sp-2) var(--sp-3) 0; }
+.cm-split.with-panel .main-header .topic { display: none; }
+.cm-split.with-panel .main-header h1 { overflow: hidden; text-overflow: ellipsis; }
 .cm-thread-body { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .cm-thread .composer-wrap { padding: 0 var(--sp-3); }
 .cm-thread .typing-line { display: none; }
@@ -141,10 +143,10 @@
 .cm-chip-text { padding-right: 8px; background: var(--bg-active); }
 
 /* ── inbox & pins ──────────────────────────────────────────────────────── */
-.popover.cm-inbox { max-width: min(460px, calc(100vw - 16px)); padding: 0; display: flex; flex-direction: column; max-height: min(620px, calc(100vh - 80px)); }
+.popover.cm-inbox { overflow: hidden; max-width: min(460px, calc(100vw - 16px)); padding: 0; display: flex; flex-direction: column; max-height: min(620px, calc(100vh - 80px)); }
 .cm-inbox-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-3) var(--sp-2) var(--sp-4); }
 .cm-inbox .tabs { padding: 0 var(--sp-3); }
-.cm-inbox-body { flex: 1; min-height: 120px; overflow-y: auto; padding: var(--sp-2) var(--sp-3) var(--sp-3); }
+.cm-inbox-body { flex: 1; min-height: 120px; overflow-y: auto; overflow-x: hidden; padding: var(--sp-2) var(--sp-3) var(--sp-3); }
 .cm-inbox-group { padding: var(--sp-3) 4px 4px; }
 .cm-unread-row { display: flex; align-items: center; gap: 4px; }
 .cm-unread-open {

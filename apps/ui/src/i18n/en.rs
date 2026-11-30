@@ -539,6 +539,10 @@ pub const EN: super::Table = &[
         "A park, a link, a game lobby…",
     ),
     ("cm.events.place_required", "Say where the event happens."),
+    (
+        "cm.events.end_required",
+        "Events somewhere else need an end time.",
+    ),
     ("cm.events.channel", "Channel"),
     ("cm.events.channel_required", "Pick a channel."),
     (

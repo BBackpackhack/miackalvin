@@ -207,7 +207,7 @@ fn EventCard(event: ScheduledEvent) -> impl IntoView {
         })
     };
     let now = miackalvin_client_core::platform::now();
-    let hint = countdown(e.start_at, now);
+    let hint = (!live).then(|| countdown(e.start_at, now));
     let edit_ev = event.clone();
     let join = match &e.location {
         EventLocation::Voice { channel_id } | EventLocation::Stage { channel_id } if live => {
@@ -225,7 +225,7 @@ fn EventCard(event: ScheduledEvent) -> impl IntoView {
                     } else {
                         view! { <CIcon name=CI::Calendar class="icon-xs"/><span>{start.clone()}{end.map(|e| format!(" – {e}"))}</span> }.into_any()
                     }}
-                    <span class="faint">{format!("· {hint}")}</span>
+                    {hint.map(|h| view! { <span class="faint">{format!("· {h}")}</span> })}
                 </div>
                 <h3>{e.name.clone()}</h3>
                 <div class="row faint cm-event-place"><Icon name=icon class="icon-xs"/><span>{place}</span></div>
@@ -360,6 +360,10 @@ pub fn EventEditor(
                 let p = place.get_untracked().trim().to_string();
                 if p.is_empty() {
                     error.set(Some(t!("cm.events.place_required").into()));
+                    return;
+                }
+                if e.is_none() {
+                    error.set(Some(t!("cm.events.end_required").into()));
                     return;
                 }
                 EventLocation::External { location: p }

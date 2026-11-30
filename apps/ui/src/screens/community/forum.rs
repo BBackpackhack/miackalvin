@@ -176,15 +176,22 @@ fn PostCard(
     let ctx = use_app();
     let cm = community();
     let id = post.id;
-    let starter = ctx.peek(|s| {
-        s.channel(id)
-            .and_then(|c| c.thread.as_ref().and_then(|t| t.starter_message_id))
+    // The starter id arrives with THREAD_UPDATE after creation: fetch once known.
+    let starter = Memo::new(move |_| {
+        ctx.store(Slices::CHANNELS, |s| {
+            s.channel(id)
+                .and_then(|c| c.thread.as_ref().and_then(|t| t.starter_message_id))
+        })
     });
-    if !previews.with_untracked(|p| p.contains_key(&id)) {
+    Effect::new(move |_| {
+        let Some(m) = starter.get() else { return };
+        if previews.with_untracked(|p| p.contains_key(&id)) {
+            return;
+        }
         previews.update_untracked(|p| {
             p.insert(id, None);
         });
-        if let (Some(m), Some(c)) = (starter, ctx.client()) {
+        if let Some(c) = ctx.client() {
             leptos::task::spawn_local(async move {
                 if let Ok(msg) = c.http().message(id, m).await {
                     previews.update(|p| {
@@ -193,7 +200,7 @@ fn PostCard(
                 }
             });
         }
-    }
+    });
     let preview = move || previews.with(|p| p.get(&id).cloned().flatten());
     let unread = move || ctx.store(Slices::READ_STATES | Slices::CHANNELS, |s| s.is_unread(id));
     let open = move || cm.panel.get() == Some(Panel::Thread(id));

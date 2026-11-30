@@ -99,6 +99,8 @@ pub struct Community {
     pub modal: RwSignal<Option<CModal>>,
     /// The discovery page replaces the main area.
     pub discovery: RwSignal<bool>,
+    /// Change-only view of `discovery` (the shell re-renders on it).
+    discovery_shown: Memo<bool>,
     /// Inbox popover anchor (viewport coordinates of its top-right corner).
     pub inbox: RwSignal<Option<(f64, f64)>>,
     pub inbox_tab: RwSignal<&'static str>,
@@ -118,10 +120,12 @@ pub struct Community {
 
 impl Community {
     fn new() -> Self {
+        let discovery = RwSignal::new(false);
         Self {
             panel: RwSignal::new(None),
             modal: RwSignal::new(None),
-            discovery: RwSignal::new(false),
+            discovery,
+            discovery_shown: Memo::new(move |_| discovery.get()),
             inbox: RwSignal::new(None),
             inbox_tab: RwSignal::new("mentions"),
             search: search::SearchState::new(),
@@ -137,7 +141,7 @@ impl Community {
     fn reset(&self) {
         self.panel.set(None);
         self.modal.set(None);
-        self.discovery.set(false);
+        self.close_discovery();
         self.inbox.set(None);
         self.search.reset();
         self.joined.set(HashMap::new());
@@ -146,6 +150,13 @@ impl Community {
         self.onboarding.set(None);
         self.onboarding_skipped.set(HashSet::new());
         self.fetched.set_value(HashSet::new());
+    }
+
+    /// Hide the discovery page (only writes when it's showing).
+    pub fn close_discovery(&self) {
+        if self.discovery.get_untracked() {
+            self.discovery.set(false);
+        }
     }
 
     pub fn open(&self, m: CModal) {
@@ -202,8 +213,11 @@ pub fn install(ctx: AppCtx) {
         let g = ctx.ui.guild.get();
         let c = ctx.ui.channel.get();
         if let Some((pg, _)) = prev {
-            cm.discovery.set(false);
-            cm.inbox.set(None);
+            // Write only on change: the shell's main area re-renders on these.
+            cm.close_discovery();
+            if cm.inbox.get_untracked().is_some() {
+                cm.inbox.set(None);
+            }
             let keep = match cm.panel.get_untracked() {
                 None => true,
                 Some(Panel::Search) => pg == g && g.is_some(),
@@ -217,6 +231,23 @@ pub fn install(ctx: AppCtx) {
             }
         }
         (g, c)
+    });
+
+    // A side panel takes the member list's place while open (restored after).
+    let members_before = StoredValue::new(None::<bool>);
+    Effect::new(move |_| {
+        let open = cm.panel.get().is_some();
+        match (open, members_before.get_value()) {
+            (true, None) => {
+                members_before.set_value(Some(ctx.ui.members_open.get_untracked()));
+                ctx.ui.members_open.set(false);
+            }
+            (false, Some(v)) => {
+                members_before.set_value(None);
+                ctx.ui.members_open.set(v);
+            }
+            _ => {}
+        }
     });
 
     // Members who haven't completed onboarding get the welcome flow.
@@ -258,12 +289,15 @@ pub fn install(ctx: AppCtx) {
 
 /// Show the discovery page (rail "Explore" button).
 pub fn open_discovery() {
-    community().discovery.set(true);
+    let cm = community();
+    if !cm.discovery.get_untracked() {
+        cm.discovery.set(true);
+    }
 }
 
 /// Whether a community page replaces the shell's main area.
 pub fn main_override() -> bool {
-    community().discovery.get()
+    community().discovery_shown.get()
 }
 
 #[component]

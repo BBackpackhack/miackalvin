@@ -425,7 +425,7 @@ pub fn SearchBox() -> impl IntoView {
         let partial = c.partial.trim_start_matches('@').to_string();
         set_timeout(
             move || {
-                if generation.get_value() != mine {
+                if generation.try_get_value() != Some(mine) {
                     return;
                 }
                 if let Some(cl) = ctx.client() {
