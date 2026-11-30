@@ -60,24 +60,24 @@ impl BasicVoice {
                 credential: None,
             });
         }
-        if !v.turn_urls.is_empty() {
-            if let Some(secret) = &v.turn_secret {
-                // coturn REST API: username = expiry:user, credential = base64(hmac-sha1(secret, username))
-                use base64::Engine as _;
-                use hmac::{Hmac, Mac};
-                let expiry = chrono::Utc::now().timestamp() + 12 * 3600;
-                let username = format!("{expiry}:{user}");
-                let mut mac =
-                    <Hmac<sha1::Sha1> as Mac>::new_from_slice(secret.as_bytes()).expect("hmac");
-                mac.update(username.as_bytes());
-                let cred =
-                    base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes());
-                out.push(IceServer {
-                    urls: v.turn_urls.clone(),
-                    username: Some(username),
-                    credential: Some(cred),
-                });
-            }
+        if !v.turn_urls.is_empty()
+            && let Some(secret) = &v.turn_secret
+        {
+            // coturn REST API: username = expiry:user, credential = base64(hmac-sha1(secret, username))
+            use base64::Engine as _;
+            use hmac::{Hmac, Mac};
+            let expiry = chrono::Utc::now().timestamp() + 12 * 3600;
+            let username = format!("{expiry}:{user}");
+            let mut mac =
+                <Hmac<sha1::Sha1> as Mac>::new_from_slice(secret.as_bytes()).expect("hmac");
+            mac.update(username.as_bytes());
+            let cred =
+                base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes());
+            out.push(IceServer {
+                urls: v.turn_urls.clone(),
+                username: Some(username),
+                credential: Some(cred),
+            });
         }
         out
     }
@@ -150,10 +150,10 @@ impl BasicVoice {
             request_to_speak_at: None,
         };
         // Moving between guilds: leave old first.
-        if let Some(p) = &prev {
-            if p.channel_id != Some(channel) {
-                self.leave(state, user).await;
-            }
+        if let Some(p) = &prev
+            && p.channel_id != Some(channel)
+        {
+            self.leave(state, user).await;
         }
         self.users.insert(
             user,

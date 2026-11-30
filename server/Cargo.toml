@@ -21,6 +21,7 @@ path = "src/bin/admin.rs"
 
 [dependencies]
 miackalvin-proto = { workspace = true, features = ["msgpack"] }
+miackalvin-sfu.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rmp-serde.workspace = true
@@ -58,7 +59,15 @@ base32.workspace = true
 mime.workspace = true
 bytes.workspace = true
 tokio-util.workspace = true
+# features workstream: media processing, passkeys, link previews
+infer = { version = "0.19", default-features = false, features = ["std"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+symphonia = { version = "0.5", default-features = false, features = ["ogg", "vorbis", "mp3", "wav", "pcm", "flac", "isomp4", "aac", "mkv"] }
+webauthn-rs = { version = "0.6", features = ["danger-allow-state-serialisation", "conditional-ui"] }
+scraper = "0.29"
 
 [dev-dependencies]
 reqwest = { workspace = true, features = ["multipart"] }
+miackalvin-voice-api.workspace = true
+miackalvin-voice-native = { path = "../crates/voice-native", default-features = false }
 tokio-tungstenite = "0.26"

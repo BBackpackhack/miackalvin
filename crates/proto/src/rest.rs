@@ -165,6 +165,14 @@ pub struct WebauthnFinishRequest {
     pub device_name: String,
 }
 
+/// `POST /auth/webauthn/login/start` body. With an MFA `ticket` the passkey is
+/// the second factor; without one a discoverable (passwordless) login starts.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct WebauthnLoginStartRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<String>,
+}
+
 // ─── users ────────────────────────────────────────────────────────────────
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -881,6 +889,26 @@ pub struct CreateApplicationRequest {
     pub public: bool,
     #[serde(default)]
     pub permissions: Permissions,
+}
+
+/// `PATCH /applications/{app_id}` (owner only).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct UpdateApplicationRequest {
+    /// New bot username.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<Permissions>,
+    /// Upload id (`kind=avatar`) for the bot's avatar.
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub avatar: Patch<String>,
+    /// HTTPS endpoint for interaction delivery (stored; gateway delivery is primary).
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub interactions_url: Patch<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

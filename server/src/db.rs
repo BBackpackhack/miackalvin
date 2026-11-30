@@ -579,3 +579,105 @@ pub async fn audit<'e, E: Executor<'e, Database = Postgres>>(
     .await?;
     Ok(())
 }
+
+// ─── community-core helpers ───────────────────────────────────────────────
+
+/// Kind of `channel` if it belongs to `guild` (threads included).
+pub async fn channel_kind_in_guild<'e, E: Executor<'e, Database = Postgres>>(
+    db: E,
+    guild: GuildId,
+    channel: ChannelId,
+) -> sqlx::Result<Option<ChannelKind>> {
+    let kind: Option<String> =
+        sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1 AND guild_id = $2")
+            .bind(channel.0)
+            .bind(guild.0)
+            .fetch_optional(db)
+            .await?;
+    Ok(kind.and_then(|k| enum_from_str(&k)))
+}
+
+/// Escape `%`, `_` and `\` for use in a `LIKE … ESCAPE '\'` pattern.
+pub fn escape_like(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if matches!(c, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `user`'s relationship row towards `other`, if any.
+pub async fn relationship_kind<'e, E: Executor<'e, Database = Postgres>>(
+    db: E,
+    user: UserId,
+    other: UserId,
+) -> sqlx::Result<Option<RelationshipKind>> {
+    let kind: Option<String> =
+        sqlx::query_scalar("SELECT kind FROM relationships WHERE user_id = $1 AND other_id = $2")
+            .bind(user.0)
+            .bind(other.0)
+            .fetch_optional(db)
+            .await?;
+    Ok(kind.and_then(|k| enum_from_str(&k)))
+}
+
+/// Either user has blocked the other.
+pub async fn blocked_either<'e, E: Executor<'e, Database = Postgres>>(
+    db: E,
+    a: UserId,
+    b: UserId,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM relationships WHERE kind = 'blocked'
+           AND ((user_id = $1 AND other_id = $2) OR (user_id = $2 AND other_id = $1)))",
+    )
+    .bind(a.0)
+    .bind(b.0)
+    .fetch_one(db)
+    .await
+}
+
+/// The two users share at least one guild.
+pub async fn share_guild<'e, E: Executor<'e, Database = Postgres>>(
+    db: E,
+    a: UserId,
+    b: UserId,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM members x JOIN members y ON x.guild_id = y.guild_id
+           WHERE x.user_id = $1 AND y.user_id = $2)",
+    )
+    .bind(a.0)
+    .bind(b.0)
+    .fetch_one(db)
+    .await
+}
+
+/// Audit `changes` from a PATCH body: `{ field: { old, new } }` for every field
+/// present in the (serialised) request, with `old` looked up in the current model.
+pub fn audit_changes<A: serde::Serialize, B: serde::Serialize>(
+    current: &A,
+    req: &B,
+) -> serde_json::Value {
+    let old = serde_json::to_value(current).unwrap_or_default();
+    let mut out = serde_json::Map::new();
+    if let Ok(serde_json::Value::Object(fields)) = serde_json::to_value(req) {
+        for (k, new) in fields {
+            let prev = old.get(&k).cloned().unwrap_or(serde_json::Value::Null);
+            if prev != new {
+                out.insert(k, serde_json::json!({ "old": prev, "new": new }));
+            }
+        }
+    }
+    serde_json::Value::Object(out)
+}
+
+/// Load a channel, failing with `not_found` if it vanished.
+pub async fn require_channel_row(db: &PgPool, id: ChannelId) -> crate::ApiResult<Channel> {
+    load_channel(db, id)
+        .await?
+        .ok_or_else(|| crate::ApiError::not_found("channel"))
+}

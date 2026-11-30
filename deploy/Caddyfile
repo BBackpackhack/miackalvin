@@ -1,0 +1,8 @@
+# Automatic HTTPS in front of Miackalvin.
+chat.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+	header {
+		-Server
+	}
+}

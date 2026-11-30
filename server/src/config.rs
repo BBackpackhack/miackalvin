@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
+#[derive(Default)]
 pub struct Config {
     pub server: ServerConfig,
     pub database: DatabaseConfig,
@@ -186,6 +187,11 @@ pub struct GifConfig {
     /// `none` | `tenor` | `klipy` | `giphy`
     pub provider: Option<String>,
     pub api_key: Option<String>,
+    /// Override the provider's API base URL (self-hosted mirrors / tests).
+    pub base_url: Option<String>,
+    /// Extra media hosts (`host` or `host:port`) the GIF proxy may fetch from,
+    /// in addition to the provider's built-in CDN allow-list.
+    pub media_hosts: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -218,22 +224,6 @@ impl Default for SearchConfig {
         Self {
             enabled: true,
             index_path: "data/search".into(),
-        }
-    }
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            server: ServerConfig::default(),
-            database: DatabaseConfig::default(),
-            storage: StorageConfig::default(),
-            security: SecurityConfig::default(),
-            instance: InstanceConfig::default(),
-            voice: VoiceConfig::default(),
-            gifs: GifConfig::default(),
-            embeds: EmbedConfig::default(),
-            search: SearchConfig::default(),
         }
     }
 }

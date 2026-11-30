@@ -71,13 +71,13 @@ impl GatewaySession {
         while s.buffer.len() > GATEWAY_REPLAY_BUFFER {
             s.buffer.pop_front();
         }
-        if let Some(tx) = &s.tx {
-            if tx.try_send(Outbound::Dispatch { seq, event }).is_err() {
-                // Slow consumer: drop the socket; the client resumes and replays.
-                tracing::warn!(session = %self.id, "outbound queue full; disconnecting");
-                s.tx = None;
-                s.disconnected_at = Some(Instant::now());
-            }
+        if let Some(tx) = &s.tx
+            && tx.try_send(Outbound::Dispatch { seq, event }).is_err()
+        {
+            // Slow consumer: drop the socket; the client resumes and replays.
+            tracing::warn!(session = %self.id, "outbound queue full; disconnecting");
+            s.tx = None;
+            s.disconnected_at = Some(Instant::now());
         }
     }
 
@@ -179,7 +179,8 @@ impl Registry {
 
     /// Remove sessions that have been disconnected longer than the resume window.
     /// Returns users that went fully offline.
-    pub fn sweep(&self) -> Vec<UserId> {
+    /// Returns `(gateway_session_id, user, went_offline)` for each removed session.
+    pub fn sweep(&self) -> Vec<(String, UserId, bool)> {
         let window = Duration::from_secs(GATEWAY_RESUME_WINDOW_SECS);
         let dead: Vec<String> = self
             .sessions
@@ -192,13 +193,15 @@ impl Registry {
             })
             .map(|e| e.key().clone())
             .collect();
-        let mut offline = vec![];
+        let mut out = vec![];
         for id in dead {
-            if let Some(u) = self.remove(&id) {
-                offline.push(u);
-            }
+            let Some(user) = self.sessions.get(&id).map(|s| s.user_id()) else {
+                continue;
+            };
+            let went_offline = self.remove(&id).is_some();
+            out.push((id, user, went_offline));
         }
-        offline
+        out
     }
 
     /// Remove a session; returns the user id if that was their last session.

@@ -44,7 +44,8 @@ pub enum VoiceSignal {
         #[serde(default)]
         sdp_mid: Option<String>,
     },
-    /// Server → client: which user owns which track/SSRC (mid).
+    /// Server → client: which user owns which track (mid). Client → server: the
+    /// client declares which of its own mids carry which `TrackKind` (e.g. screen share).
     TrackMap { tracks: Vec<TrackInfo> },
     /// Server → client: users currently speaking (audio level from SFU).
     Speaking { users: Vec<UserId> },

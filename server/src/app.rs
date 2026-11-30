@@ -18,16 +18,9 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 
+#[derive(Default)]
 pub struct BuildOptions {
     pub disable_rate_limits: bool,
-}
-
-impl Default for BuildOptions {
-    fn default() -> Self {
-        Self {
-            disable_rate_limits: false,
-        }
-    }
 }
 
 pub async fn build_state(config: Config, opts: &BuildOptions) -> anyhow::Result<AppState> {
@@ -54,8 +47,11 @@ pub async fn build_state(config: Config, opts: &BuildOptions) -> anyhow::Result<
     let storage: Arc<dyn crate::media::Storage> =
         Arc::new(FsStorage::new(config.storage.path.clone())?);
     seed_instance(&db, &config).await?;
-    let voice: Arc<dyn crate::voice::VoiceService> =
-        Arc::new(crate::voice::basic::BasicVoice::new());
+    let voice: Arc<dyn crate::voice::VoiceService> = if config.voice.enabled {
+        Arc::new(crate::voice::sfu::SfuVoice::start(&config.voice)?)
+    } else {
+        Arc::new(crate::voice::basic::BasicVoice::new())
+    };
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .build()?;
@@ -100,10 +96,10 @@ pub fn router(state: AppState) -> Router {
         .iter()
         .filter_map(|o| o.parse().ok())
         .collect();
-    if let Ok(u) = url::Url::parse(&cfg.public_url) {
-        if let Ok(v) = u.origin().ascii_serialization().parse() {
-            origins.push(v);
-        }
+    if let Ok(u) = url::Url::parse(&cfg.public_url)
+        && let Ok(v) = u.origin().ascii_serialization().parse()
+    {
+        origins.push(v);
     }
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(origins))
@@ -174,8 +170,11 @@ pub fn spawn_background(state: AppState) {
         let mut tick = tokio::time::interval(Duration::from_secs(15));
         loop {
             tick.tick().await;
-            for user in s.registry.sweep() {
-                s.voice.session_closed(&s, "", user).await;
+            for (gw_session, user, went_offline) in s.registry.sweep() {
+                s.voice.session_closed(&s, &gw_session, user).await;
+                if !went_offline {
+                    continue;
+                }
                 let offline = miackalvin_proto::models::Presence {
                     user_id: user,
                     status: miackalvin_proto::models::Status::Offline,

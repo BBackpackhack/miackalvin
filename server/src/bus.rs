@@ -126,10 +126,10 @@ impl AppState {
             Target::GuildPerm { guild, perm } => {
                 let mut out = vec![];
                 for u in self.registry.online_in_guild(*guild) {
-                    if let Ok(a) = self.perms.guild(u, *guild).await {
-                        if a.perms.contains(*perm) {
-                            out.push(u);
-                        }
+                    if let Ok(a) = self.perms.guild(u, *guild).await
+                        && a.perms.contains(*perm)
+                    {
+                        out.push(u);
                     }
                 }
                 Audience::Users(out)

@@ -1,0 +1,50 @@
+# Miackalvin configuration. Every key can be overridden with an environment
+# variable: MIACKALVIN_<SECTION>__<KEY> (e.g. MIACKALVIN_SERVER__PUBLIC_URL).
+# Secrets (database URL, secret_key, TURN secret, API keys) should come from
+# the environment, not this file.
+
+[server]
+bind = "0.0.0.0:8080"
+public_url = "http://localhost:8080"
+# web_root = "/srv/web"        # built web client (apps/ui/dist)
+trust_proxy = false             # true only behind your own reverse proxy
+
+[database]
+# url = "postgres://miackalvin:password@localhost:5432/miackalvin"
+max_connections = 20
+
+[storage]
+backend = "fs"
+path = "data/media"
+user_quota_bytes = 0            # 0 = unlimited
+
+[security]
+# secret_key = "<base64, 32+ bytes>"   # REQUIRED in production
+session_ttl_days = 30
+cookie_secure = true
+argon2_memory_kib = 19456
+argon2_iterations = 2
+max_failed_logins = 10
+lockout_minutes = 15
+
+[instance]
+name = "Miackalvin"
+registration = "invite_only"    # open | invite_only | approval | closed (first account is always allowed and becomes admin)
+
+[voice]
+enabled = true
+udp_bind = "0.0.0.0:3478"
+# public_ip = "203.0.113.10"
+stun_urls = []
+turn_urls = []
+# turn_secret = "..."
+default_bitrate = 64000
+
+[gifs]
+# provider = "tenor"
+# api_key = "..."
+
+[embeds]
+enabled = true
+max_fetch_bytes = 2097152
+timeout_secs = 8

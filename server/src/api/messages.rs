@@ -2,7 +2,7 @@
 //! and the REST handlers. `insert_message` is the single entry point for
 //! creating messages (users, webhooks, bots, system messages, crossposts).
 
-use super::{Json, Path, Query};
+use super::{Json, Path, Query, no_content};
 use crate::auth::Auth;
 use crate::bus::Target;
 use crate::db;
@@ -12,7 +12,8 @@ use crate::ratelimit::quotas;
 use crate::state::AppState;
 use axum::Router;
 use axum::extract::State;
-use axum::routing::get;
+use axum::http::StatusCode;
+use axum::routing::{get, post, put};
 use miackalvin_proto::gateway::Event;
 use miackalvin_proto::models::*;
 use miackalvin_proto::rest::*;
@@ -22,7 +23,15 @@ use sqlx::Row;
 use std::collections::HashMap;
 
 pub fn router() -> Router<AppState> {
-    Router::new().route(r::CHANNEL_MESSAGES, get(list_messages).post(create_message))
+    Router::new()
+        .route(r::CHANNEL_MESSAGES, get(list_messages).post(create_message))
+        .route(
+            r::CHANNEL_MESSAGE,
+            get(get_message).patch(edit_message).delete(delete_message),
+        )
+        .route(r::CHANNEL_BULK_DELETE, post(bulk_delete))
+        .route(r::CHANNEL_PINS, get(list_pins))
+        .route(r::CHANNEL_PIN, put(pin_message).delete(unpin_message))
 }
 
 /// Everything needed to persist a message. Validation/permission checks are the
@@ -154,7 +163,7 @@ pub async fn insert_message(state: &AppState, m: NewMessage) -> ApiResult<Messag
     }
     tx.commit().await?;
 
-    let mut msg = load_messages_by_ids(state, m.author_id, &[id])
+    let mut msg = load_messages_by_ids(state, m.ephemeral_user.unwrap_or(m.author_id), &[id])
         .await?
         .pop()
         .ok_or_else(ApiError::internal)?;
@@ -165,6 +174,26 @@ pub async fn insert_message(state: &AppState, m: NewMessage) -> ApiResult<Messag
             .dispatch(Target::User(u), Event::MessageCreate(Box::new(msg.clone())))
             .await;
         return Ok(msg);
+    }
+    if m.guild_id.is_none() {
+        // A new message re-opens a DM that recipients had closed.
+        let reopened: Vec<uuid::Uuid> = sqlx::query_scalar(
+            "UPDATE channel_recipients SET closed = FALSE WHERE channel_id = $1 AND closed RETURNING user_id",
+        )
+        .bind(m.channel_id.0)
+        .fetch_all(&state.db)
+        .await
+        .unwrap_or_default();
+        if !reopened.is_empty()
+            && let Ok(Some(ch)) = db::load_channel(&state.db, m.channel_id).await
+        {
+            state
+                .dispatch(
+                    Target::Users(reopened.into_iter().map(UserId).collect()),
+                    Event::ChannelCreate(ch),
+                )
+                .await;
+        }
     }
     let target = channel_target(state, m.channel_id, m.guild_id).await;
     state
@@ -178,19 +207,32 @@ fn filename_is_spoiler(name: &str) -> bool {
     name.starts_with("SPOILER_")
 }
 
-/// Audience for events in a channel: VIEW_CHANNEL holders for guild channels,
-/// recipients for private ones.
+/// Audience for events in a channel: VIEW_CHANNEL holders for guild channels
+/// (members + moderators for private threads), recipients for private ones.
 pub async fn channel_target(
     state: &AppState,
     channel: ChannelId,
     guild: Option<GuildId>,
 ) -> Target {
     match guild {
-        Some(g) => Target::GuildChannel {
-            guild: g,
-            channel,
-            perm: Permissions::VIEW_CHANNEL,
-        },
+        Some(g) => {
+            let private_thread = match state.perms.snapshot(g).await {
+                Ok(s) => s
+                    .channels
+                    .get(&channel)
+                    .is_some_and(|c| c.kind == ChannelKind::PrivateThread),
+                Err(_) => false,
+            };
+            if private_thread {
+                Target::Users(crate::api::threads::private_thread_audience(state, g, channel).await)
+            } else {
+                Target::GuildChannel {
+                    guild: g,
+                    channel,
+                    perm: Permissions::VIEW_CHANNEL,
+                }
+            }
+        }
         None => Target::Users(
             db::channel_recipient_ids(&state.db, channel)
                 .await
@@ -417,7 +459,7 @@ fn message_from_row(row: &sqlx::postgres::PgRow) -> sqlx::Result<Message> {
     })
 }
 
-fn poll_from_json(v: &serde_json::Value) -> Option<Poll> {
+pub(crate) fn poll_from_json(v: &serde_json::Value) -> Option<Poll> {
     Some(Poll {
         question: v.get("question")?.as_str()?.to_string(),
         answers: v
@@ -487,8 +529,18 @@ async fn hydrate(
             });
         }
     }
-    // reactions (aggregated)
-    let rows: Vec<(uuid::Uuid, String, Option<uuid::Uuid>, String, bool, bool, i64, bool)> = sqlx::query_as(
+    // reactions (aggregated): message, key, emoji id, name, animated, burst, count, me
+    type ReactionAgg = (
+        uuid::Uuid,
+        String,
+        Option<uuid::Uuid>,
+        String,
+        bool,
+        bool,
+        i64,
+        bool,
+    );
+    let rows: Vec<ReactionAgg> = sqlx::query_as(
         "SELECT message_id, emoji_key, emoji_id, emoji_name, bool_or(emoji_animated), burst, count(*), bool_or(user_id = $2)
          FROM reactions WHERE message_id = ANY($1)
          GROUP BY message_id, emoji_key, emoji_id, emoji_name, burst ORDER BY min(created_at)",
@@ -588,11 +640,11 @@ async fn hydrate(
         .fetch_all(&state.db)
         .await?;
         for (mid, aid, n, me) in rows {
-            if let Some(p) = msgs.get_mut(&mid).and_then(|m| m.poll.as_mut()) {
-                if let Some(a) = p.answers.iter_mut().find(|a| a.id as i16 == aid) {
-                    a.votes = n as u32;
-                    a.me_voted = me;
-                }
+            if let Some(p) = msgs.get_mut(&mid).and_then(|m| m.poll.as_mut())
+                && let Some(a) = p.answers.iter_mut().find(|a| a.id as i16 == aid)
+            {
+                a.votes = n as u32;
+                a.me_voted = me;
             }
         }
         for (mid, n) in voters {
@@ -698,13 +750,13 @@ pub fn parse_mentions(content: &str) -> (Vec<UserId>, Vec<RoleId>, bool) {
         rest = &rest[i + 2..];
         let is_role = rest.starts_with('&');
         let body = if is_role { &rest[1..] } else { rest };
-        if let Some(end) = body.find('>') {
-            if let Ok(u) = body[..end].parse::<uuid::Uuid>() {
-                if is_role {
-                    roles.push(RoleId(u))
-                } else {
-                    users.push(UserId(u))
-                }
+        if let Some(end) = body.find('>')
+            && let Ok(u) = body[..end].parse::<uuid::Uuid>()
+        {
+            if is_role {
+                roles.push(RoleId(u))
+            } else {
+                users.push(UserId(u))
             }
         }
     }
@@ -834,29 +886,11 @@ pub async fn send_user_message(
     v.finish()?;
 
     // mentions
-    let (mut mentions, mut mention_roles, everyone_req) = if access.e2ee {
+    let (mut mentions, mention_roles, mention_everyone) = if access.e2ee {
         (vec![], vec![], false)
     } else {
-        parse_mentions(&req.content)
+        resolve_mentions(state, access, &req.content).await?
     };
-    mentions.truncate(limits::MAX_MENTIONS_PER_MESSAGE);
-    let mention_everyone = everyone_req && access.has(Permissions::MENTION_EVERYONE);
-    if let Some(g) = access.guild_id {
-        // non-mentionable roles require MENTION_EVERYONE
-        if !mention_roles.is_empty() {
-            let allowed: Vec<uuid::Uuid> = sqlx::query_scalar(
-                "SELECT id FROM roles WHERE guild_id = $1 AND id = ANY($2) AND (mentionable OR $3)",
-            )
-            .bind(g.0)
-            .bind(mention_roles.iter().map(|r| r.0).collect::<Vec<_>>())
-            .bind(access.has(Permissions::MENTION_EVERYONE))
-            .fetch_all(&state.db)
-            .await?;
-            mention_roles.retain(|r| allowed.contains(&r.0));
-        }
-    } else {
-        mention_roles.clear();
-    }
 
     // reply
     let mut kind = MessageKind::Default;
@@ -958,6 +992,10 @@ pub async fn send_user_message(
     if !access.e2ee {
         crate::api::automod::check_message(state, access, user, &req.content).await?;
     }
+    if access.kind == ChannelKind::PrivateThread && !mentions.is_empty() {
+        // Mentioning someone in a private thread adds them to it.
+        crate::api::threads::add_mentioned_members(state, access, &mentions).await?;
+    }
 
     insert_message(
         state,
@@ -1008,4 +1046,540 @@ async fn create_message(
     Ok(axum::Json(
         send_user_message(&state, &auth, &access, req).await?,
     ))
+}
+
+/// Parse mentions from plaintext content and apply permission rules:
+/// `@everyone` needs MENTION_EVERYONE, non-mentionable roles need
+/// MENTION_EVERYONE, role mentions only exist in guilds.
+pub async fn resolve_mentions(
+    state: &AppState,
+    access: &ChannelAccess,
+    content: &str,
+) -> ApiResult<(Vec<UserId>, Vec<RoleId>, bool)> {
+    let (mut mentions, mut mention_roles, everyone_req) = parse_mentions(content);
+    mentions.truncate(limits::MAX_MENTIONS_PER_MESSAGE);
+    mention_roles.truncate(limits::MAX_MENTIONS_PER_MESSAGE);
+    let mention_everyone = everyone_req && access.has(Permissions::MENTION_EVERYONE);
+    if let Some(g) = access.guild_id {
+        if !mention_roles.is_empty() {
+            let allowed: Vec<uuid::Uuid> = sqlx::query_scalar(
+                "SELECT id FROM roles WHERE guild_id = $1 AND id = ANY($2) AND (mentionable OR $3)",
+            )
+            .bind(g.0)
+            .bind(mention_roles.iter().map(|r| r.0).collect::<Vec<_>>())
+            .bind(access.has(Permissions::MENTION_EVERYONE))
+            .fetch_all(&state.db)
+            .await?;
+            mention_roles.retain(|r| allowed.contains(&r.0));
+        }
+    } else {
+        mention_roles.clear();
+    }
+    Ok((mentions, mention_roles, mention_everyone))
+}
+
+/// Raw (unrendered) facts about a message used for authorization decisions.
+#[derive(Clone, Debug)]
+pub struct MessageMeta {
+    pub id: MessageId,
+    /// The real author row (for webhook messages: the webhook's creator).
+    pub author_id: UserId,
+    pub webhook_id: Option<WebhookId>,
+    pub kind: MessageKind,
+    pub flags: MessageFlags,
+    pub pinned: bool,
+    pub thread_id: Option<ChannelId>,
+    pub reply_to: Option<MessageId>,
+    pub mentions: Vec<UserId>,
+    pub has_extras: bool,
+    pub has_poll: bool,
+}
+
+/// Look up a live message in `channel` visible to `viewer` (ephemeral messages
+/// of other users are invisible). `not_found` otherwise.
+pub async fn message_meta(
+    state: &AppState,
+    viewer: UserId,
+    channel: ChannelId,
+    id: MessageId,
+) -> ApiResult<MessageMeta> {
+    let row = sqlx::query(
+        "SELECT m.author_id, m.webhook_id, m.kind, m.flags, m.pinned_at IS NOT NULL AS pinned, m.thread_id,
+                m.reply_to, m.mentions, m.poll IS NOT NULL AS has_poll,
+                (cardinality(m.sticker_ids) > 0 OR jsonb_array_length(m.embeds) > 0 OR m.poll IS NOT NULL
+                 OR m.forwarded_from IS NOT NULL
+                 OR EXISTS(SELECT 1 FROM attachments a WHERE a.message_id = m.id)) AS has_extras
+         FROM messages m
+         WHERE m.id = $1 AND m.channel_id = $2 AND NOT m.deleted
+           AND (m.ephemeral_user_id IS NULL OR m.ephemeral_user_id = $3)",
+    )
+    .bind(id.0)
+    .bind(channel.0)
+    .bind(viewer.0)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| ApiError::not_found("message"))?;
+    let mentions: Vec<uuid::Uuid> = row.try_get("mentions")?;
+    Ok(MessageMeta {
+        id,
+        author_id: UserId(row.try_get("author_id")?),
+        webhook_id: row
+            .try_get::<Option<uuid::Uuid>, _>("webhook_id")?
+            .map(WebhookId),
+        kind: db::parse_enum(&row.try_get::<String, _>("kind")?),
+        flags: MessageFlags::from_bits_truncate(row.try_get::<i32, _>("flags")? as u32),
+        pinned: row.try_get("pinned")?,
+        thread_id: row
+            .try_get::<Option<uuid::Uuid>, _>("thread_id")?
+            .map(ChannelId),
+        reply_to: row
+            .try_get::<Option<uuid::Uuid>, _>("reply_to")?
+            .map(MessageId),
+        mentions: mentions.into_iter().map(UserId).collect(),
+        has_extras: row.try_get("has_extras")?,
+        has_poll: row.try_get("has_poll")?,
+    })
+}
+
+impl MessageMeta {
+    /// Authored by this user directly (not through one of their webhooks).
+    pub fn authored_by(&self, user: UserId) -> bool {
+        self.author_id == user && self.webhook_id.is_none()
+    }
+}
+
+async fn get_message(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path((c, m)): Path<(ChannelId, MessageId)>,
+) -> ApiResult<axum::Json<Message>> {
+    let access = state.perms.channel(auth.user_id, c).await?;
+    access.require(Permissions::READ_MESSAGE_HISTORY)?;
+    Ok(axum::Json(load_message(&state, auth.user_id, c, m).await?))
+}
+
+async fn edit_message(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path((c, m)): Path<(ChannelId, MessageId)>,
+    Json(req): Json<EditMessageRequest>,
+) -> ApiResult<axum::Json<Message>> {
+    let user = auth.user_id;
+    let access = state.perms.channel(user, c).await?;
+    let meta = message_meta(&state, user, c, m).await?;
+    let is_author = meta.authored_by(user);
+    let edits_body = req.content.is_some() || req.encrypted.is_some();
+    if edits_body && !is_author {
+        return Err(ApiError::forbidden("you can only edit your own messages"));
+    }
+    if req.flags.is_some() && !is_author {
+        access.require(Permissions::MANAGE_MESSAGES)?;
+    }
+    if !edits_body && req.flags.is_none() {
+        return Ok(axum::Json(load_message(&state, user, c, m).await?));
+    }
+    if edits_body && !matches!(meta.kind, MessageKind::Default | MessageKind::Reply) {
+        return Err(ApiError::bad_request("system messages cannot be edited"));
+    }
+    if access.locked && !access.has(Permissions::MANAGE_THREADS) {
+        return Err(ApiError::forbidden("this thread is locked"));
+    }
+    state
+        .ratelimit
+        .enforce(&format!("msg-edit:{user}"), quotas::MESSAGE)?;
+
+    let mut v = Validator::new();
+    if access.e2ee {
+        if req.content.as_deref().is_some_and(|c| !c.is_empty()) {
+            v.fail(
+                "content",
+                "this channel is end-to-end encrypted: send an encrypted payload only",
+            );
+        }
+        if let Some(e) = &req.encrypted {
+            if e.ciphertext.len() > limits::E2EE_CIPHERTEXT_MAX {
+                v.fail("encrypted", "ciphertext too large");
+            }
+            if Some(e.sender_device) != auth.device_id {
+                v.fail(
+                    "encrypted",
+                    "sender_device must be this session's registered device",
+                );
+            }
+        } else if req.content.is_some() {
+            v.fail("encrypted", "an encrypted payload is required");
+        }
+    } else {
+        if req.encrypted.is_some() {
+            v.fail("encrypted", "this channel is not end-to-end encrypted");
+        }
+        if let Some(c) = &req.content {
+            v.check(
+                "content",
+                validate::content_text(c, limits::MESSAGE_CONTENT_MAX),
+            );
+            if c.trim().is_empty() && !meta.has_extras {
+                v.fail("content", "message is empty");
+            }
+        }
+    }
+    v.finish()?;
+
+    let mut tx = state.db.begin().await?;
+    if let Some(content) = req.content.as_ref().filter(|_| !access.e2ee) {
+        crate::api::automod::check_message(&state, &access, user, content).await?;
+        let (mut mentions, roles, everyone) = resolve_mentions(&state, &access, content).await?;
+        // Keep the reply ping if the original message had it.
+        if let Some(reply) = meta.reply_to {
+            let reply_author: Option<uuid::Uuid> =
+                sqlx::query_scalar("SELECT author_id FROM messages WHERE id = $1")
+                    .bind(reply.0)
+                    .fetch_optional(&state.db)
+                    .await?;
+            if let Some(a) = reply_author.map(UserId)
+                && meta.mentions.contains(&a)
+                && !mentions.contains(&a)
+            {
+                mentions.push(a);
+            }
+        }
+        sqlx::query(
+            "UPDATE messages SET content = $2, mentions = $3, mention_roles = $4, mention_everyone = $5, edited_at = now()
+             WHERE id = $1",
+        )
+        .bind(m.0)
+        .bind(content)
+        .bind(mentions.iter().map(|u| u.0).collect::<Vec<_>>())
+        .bind(roles.iter().map(|r| r.0).collect::<Vec<_>>())
+        .bind(everyone)
+        .execute(&mut *tx)
+        .await?;
+    }
+    if let Some(e) = req.encrypted.as_ref().filter(|_| access.e2ee) {
+        sqlx::query(
+            "UPDATE messages SET enc_group_id = $2, enc_epoch = $3, enc_ciphertext = $4, enc_sender_device = $5, edited_at = now()
+             WHERE id = $1",
+        )
+        .bind(m.0)
+        .bind(e.group_id.0.clone())
+        .bind(e.epoch as i64)
+        .bind(e.ciphertext.0.clone())
+        .bind(e.sender_device.0)
+        .execute(&mut *tx)
+        .await?;
+    }
+    if let Some(f) = req.flags {
+        let toggle = MessageFlags::SUPPRESS_EMBEDS;
+        let flags = (meta.flags - toggle) | (f & toggle);
+        sqlx::query("UPDATE messages SET flags = $2 WHERE id = $1")
+            .bind(m.0)
+            .bind(flags.bits() as i32)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    let msg = load_message(&state, user, c, m).await?;
+    let target = channel_target(&state, c, access.guild_id).await;
+    state
+        .dispatch(target, Event::MessageUpdate(Box::new(msg.clone())))
+        .await;
+    Ok(axum::Json(msg))
+}
+
+async fn delete_message(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path((c, m)): Path<(ChannelId, MessageId)>,
+) -> ApiResult<StatusCode> {
+    let user = auth.user_id;
+    let access = state.perms.channel(user, c).await?;
+    let meta = message_meta(&state, user, c, m).await?;
+    let is_author = meta.authored_by(user);
+    if !is_author {
+        if access.guild_id.is_none() {
+            return Err(ApiError::forbidden(
+                "you can only delete your own messages here",
+            ));
+        }
+        access.require(Permissions::MANAGE_MESSAGES)?;
+    }
+    let mut tx = state.db.begin().await?;
+    let n = sqlx::query(
+        "UPDATE messages SET deleted = TRUE, pinned_at = NULL WHERE id = $1 AND NOT deleted",
+    )
+    .bind(m.0)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(ApiError::not_found("message"));
+    }
+    if let (Some(g), false) = (access.guild_id, is_author) {
+        db::audit(
+            &mut *tx,
+            g,
+            Some(user),
+            AuditAction::MessageDelete,
+            Some(meta.author_id.to_string()),
+            serde_json::json!({ "channel_id": c, "message_id": m }),
+            None,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    let target = channel_target(&state, c, access.guild_id).await;
+    state
+        .dispatch(
+            target.clone(),
+            Event::MessageDelete {
+                channel_id: c,
+                message_id: m,
+            },
+        )
+        .await;
+    if meta.pinned {
+        let last = last_pin_at(&state, c).await?;
+        state
+            .dispatch(
+                target,
+                Event::ChannelPinsUpdate {
+                    channel_id: c,
+                    last_pin_at: last,
+                },
+            )
+            .await;
+    }
+    Ok(no_content())
+}
+
+async fn bulk_delete(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(c): Path<ChannelId>,
+    Json(req): Json<BulkDeleteRequest>,
+) -> ApiResult<StatusCode> {
+    let access = state.perms.channel(auth.user_id, c).await?;
+    let guild = access
+        .guild_id
+        .ok_or_else(|| ApiError::bad_request("bulk delete is only available in guilds"))?;
+    access.require(Permissions::MANAGE_MESSAGES)?;
+    let mut ids = req.message_ids.clone();
+    ids.sort();
+    ids.dedup();
+    let mut v = Validator::new();
+    if !(2..=100).contains(&ids.len()) {
+        v.fail("message_ids", "between 2 and 100 messages");
+    }
+    let cutoff = crate::util::now() - chrono::Duration::days(14);
+    if ids
+        .iter()
+        .any(|id| miackalvin_proto::ids_time::timestamp_of(id.0) < cutoff)
+    {
+        v.fail(
+            "message_ids",
+            "messages older than 14 days cannot be bulk deleted",
+        );
+    }
+    v.finish()?;
+    let mut tx = state.db.begin().await?;
+    let deleted: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "UPDATE messages SET deleted = TRUE, pinned_at = NULL
+         WHERE channel_id = $1 AND id = ANY($2) AND NOT deleted RETURNING id",
+    )
+    .bind(c.0)
+    .bind(ids.iter().map(|i| i.0).collect::<Vec<_>>())
+    .fetch_all(&mut *tx)
+    .await?;
+    db::audit(
+        &mut *tx,
+        guild,
+        Some(auth.user_id),
+        AuditAction::MessageBulkDelete,
+        Some(c.to_string()),
+        serde_json::json!({ "count": deleted.len() }),
+        None,
+    )
+    .await?;
+    tx.commit().await?;
+    if !deleted.is_empty() {
+        let target = channel_target(&state, c, Some(guild)).await;
+        state
+            .dispatch(
+                target,
+                Event::MessageDeleteBulk {
+                    channel_id: c,
+                    message_ids: deleted.into_iter().map(MessageId).collect(),
+                },
+            )
+            .await;
+    }
+    Ok(no_content())
+}
+
+async fn last_pin_at(state: &AppState, c: ChannelId) -> ApiResult<Option<Timestamp>> {
+    Ok(sqlx::query_scalar(
+        "SELECT max(pinned_at) FROM messages WHERE channel_id = $1 AND NOT deleted",
+    )
+    .bind(c.0)
+    .fetch_one(&state.db)
+    .await?)
+}
+
+async fn list_pins(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(c): Path<ChannelId>,
+) -> ApiResult<axum::Json<Vec<Message>>> {
+    let access = state.perms.channel(auth.user_id, c).await?;
+    access.require(Permissions::READ_MESSAGE_HISTORY)?;
+    let ids: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT id FROM messages WHERE channel_id = $1 AND pinned_at IS NOT NULL AND NOT deleted
+         ORDER BY pinned_at DESC LIMIT $2",
+    )
+    .bind(c.0)
+    .bind(limits::MAX_PINS_PER_CHANNEL as i64)
+    .fetch_all(&state.db)
+    .await?;
+    let ids: Vec<MessageId> = ids.into_iter().map(MessageId).collect();
+    Ok(axum::Json(
+        load_messages_by_ids(&state, auth.user_id, &ids).await?,
+    ))
+}
+
+fn require_pin(access: &ChannelAccess) -> ApiResult<()> {
+    if access.has(Permissions::PIN_MESSAGES) || access.has(Permissions::MANAGE_MESSAGES) {
+        Ok(())
+    } else {
+        Err(ApiError::missing(Permissions::PIN_MESSAGES))
+    }
+}
+
+async fn pin_message(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path((c, m)): Path<(ChannelId, MessageId)>,
+) -> ApiResult<StatusCode> {
+    let access = state.perms.channel(auth.user_id, c).await?;
+    require_pin(&access)?;
+    let meta = message_meta(&state, auth.user_id, c, m).await?;
+    if meta.pinned {
+        return Ok(no_content());
+    }
+    state
+        .ratelimit
+        .enforce(&format!("pin:{}", auth.user_id), quotas::GENERAL_WRITE)?;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM messages WHERE channel_id = $1 AND pinned_at IS NOT NULL AND NOT deleted",
+    )
+    .bind(c.0)
+    .fetch_one(&state.db)
+    .await?;
+    if count as usize >= limits::MAX_PINS_PER_CHANNEL {
+        return Err(ApiError::field(
+            "message_id",
+            "this channel has reached the maximum number of pins",
+        ));
+    }
+    let mut tx = state.db.begin().await?;
+    let pinned_at: Option<Timestamp> = sqlx::query_scalar(
+        "UPDATE messages SET pinned_at = now() WHERE id = $1 AND pinned_at IS NULL AND NOT deleted RETURNING pinned_at",
+    )
+    .bind(m.0)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(g) = access.guild_id {
+        db::audit(
+            &mut *tx,
+            g,
+            Some(auth.user_id),
+            AuditAction::MessagePin,
+            Some(meta.author_id.to_string()),
+            serde_json::json!({ "channel_id": c, "message_id": m }),
+            None,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    let Some(pinned_at) = pinned_at else {
+        return Ok(no_content());
+    };
+    let target = channel_target(&state, c, access.guild_id).await;
+    state
+        .dispatch(
+            target.clone(),
+            Event::ChannelPinsUpdate {
+                channel_id: c,
+                last_pin_at: Some(pinned_at),
+            },
+        )
+        .await;
+    if let Ok(msg) = load_message(&state, auth.user_id, c, m).await {
+        state
+            .dispatch(target, Event::MessageUpdate(Box::new(msg)))
+            .await;
+    }
+    insert_message(
+        &state,
+        NewMessage {
+            channel_id: c,
+            guild_id: access.guild_id,
+            author_id: auth.user_id,
+            kind: MessageKind::ChannelPinned,
+            reply_to: Some(m),
+            flags: MessageFlags::SILENT,
+            ..Default::default()
+        },
+    )
+    .await?;
+    Ok(no_content())
+}
+
+async fn unpin_message(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path((c, m)): Path<(ChannelId, MessageId)>,
+) -> ApiResult<StatusCode> {
+    let access = state.perms.channel(auth.user_id, c).await?;
+    require_pin(&access)?;
+    let meta = message_meta(&state, auth.user_id, c, m).await?;
+    let mut tx = state.db.begin().await?;
+    let n =
+        sqlx::query("UPDATE messages SET pinned_at = NULL WHERE id = $1 AND pinned_at IS NOT NULL")
+            .bind(m.0)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+    if n == 0 {
+        return Ok(no_content());
+    }
+    if let Some(g) = access.guild_id {
+        db::audit(
+            &mut *tx,
+            g,
+            Some(auth.user_id),
+            AuditAction::MessageUnpin,
+            Some(meta.author_id.to_string()),
+            serde_json::json!({ "channel_id": c, "message_id": m }),
+            None,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    let target = channel_target(&state, c, access.guild_id).await;
+    let last = last_pin_at(&state, c).await?;
+    state
+        .dispatch(
+            target.clone(),
+            Event::ChannelPinsUpdate {
+                channel_id: c,
+                last_pin_at: last,
+            },
+        )
+        .await;
+    if let Ok(msg) = load_message(&state, auth.user_id, c, m).await {
+        state
+            .dispatch(target, Event::MessageUpdate(Box::new(msg)))
+            .await;
+    }
+    Ok(no_content())
 }

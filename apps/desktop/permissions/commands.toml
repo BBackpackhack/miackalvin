@@ -1,0 +1,29 @@
+[[permission]]
+identifier = "allow-secret-get"
+description = "Read a secret (session token) from the OS keychain"
+commands.allow = ["secret_get"]
+
+[[permission]]
+identifier = "allow-secret-set"
+description = "Store a secret in the OS keychain"
+commands.allow = ["secret_set"]
+
+[[permission]]
+identifier = "allow-secret-delete"
+description = "Delete a secret from the OS keychain"
+commands.allow = ["secret_delete"]
+
+[[permission]]
+identifier = "allow-set-ptt-shortcut"
+description = "Register the global push-to-talk shortcut"
+commands.allow = ["set_ptt_shortcut"]
+
+[[permission]]
+identifier = "allow-open-external"
+description = "Open an http(s) link in the system browser"
+commands.allow = ["open_external"]
+
+[[permission]]
+identifier = "allow-set-tray-status"
+description = "Update tray tooltip / unread state"
+commands.allow = ["set_tray_status"]
