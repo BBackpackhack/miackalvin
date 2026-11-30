@@ -542,6 +542,8 @@ impl Client {
                 sticker: req.sticker_ids.first().copied(),
                 edit_of: None,
             };
+            // The sticker reference travels inside the ciphertext only.
+            req.sticker_ids.clear();
             match self.inner.e2ee.encrypt(c, &body).await {
                 Ok(payload) => {
                     req.encrypted = Some(payload);
@@ -817,7 +819,9 @@ impl Client {
             .create_dm(&CreateDmRequest {
                 recipients: vec![user],
                 name: None,
-                e2ee: self.inner.e2ee.status() == E2eeStatus::Ready,
+                // Encrypted whenever this client can do E2EE at all (even
+                // while it is still starting): never silently downgrade.
+                e2ee: self.inner.e2ee.status() != E2eeStatus::Unavailable,
             })
             .await?;
         let id = c.id;

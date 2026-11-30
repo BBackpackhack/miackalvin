@@ -63,6 +63,8 @@
 - Removing a member rotates group keys. MLS provides forward secrecy and post-compromise security.
 - Attachments in E2EE channels are encrypted client-side with AES-256-GCM. The key travels inside the MLS message.
 - Key backups are encrypted client-side with a high-entropy recovery key (or an Argon2id passphrase).
+- Client key storage: the MLS snapshot, master key, plaintext history cache and recovery key are sealed with AES-256-GCM before they reach IndexedDB. In browsers the wrapping key is a non-extractable WebCrypto key. On desktop it is imported from a random secret in the OS keychain. Only one tab per account runs MLS (Web Locks).
+- Trust: key packages are pinned to the registered device identity keys. Devices with an invalid cross-signature are never added. Unsigned devices are accepted on first use unless you verified their owner, in which case only devices cross-signed by the verified master key get your messages. A new or removed device, or a changed master key, shows a notice in the conversation. Senders, edit targets and device keys are checked on decryption.
 - **Not protected from the operator:** metadata (membership, timing, sizes), non-E2EE channels, and voice/video (SFU-terminated SRTP; SFrame E2EE voice is planned after 1.0).
 
 ### Abuse and availability

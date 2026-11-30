@@ -69,6 +69,8 @@ use std::time::Duration;
 const BACKUP_HISTORY_BUDGET: usize = 560 * 1024;
 const MLS_PAGE: u32 = 200;
 const WELCOME_THROTTLE_MS: f64 = 1_500.0;
+/// Retries for a device without key packages before giving up on it.
+const KP_ATTEMPTS: u32 = 6;
 
 /// Test hook run right before a commit is POSTed.
 pub type CommitHook = Arc<dyn Fn(ChannelId) -> platform::BoxFut<'static, ()> + Send + Sync>;
@@ -1187,6 +1189,12 @@ impl E2eeManager {
                         continue;
                     }
                     let attempts = st.kp_backoff.get(&d.id).map_or(0, |(_, a)| *a);
+                    if attempts >= KP_ATTEMPTS {
+                        // Probably a stale device that never published key
+                        // packages: wait for its owner's next device-list change.
+                        st.kp_backoff.insert(d.id, (f64::MAX, attempts));
+                        continue;
+                    }
                     let wait = Duration::from_millis((2_000u64 << attempts.min(8)).min(300_000));
                     st.kp_backoff
                         .insert(d.id, (now + wait.as_millis() as f64, attempts + 1));

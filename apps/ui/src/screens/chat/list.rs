@@ -120,7 +120,12 @@ pub fn MessageList(channel: ChannelId) -> impl IntoView {
                                 || m.referenced.as_ref().is_some_and(|r| {
                                     Some(r.author.id) == me && m.mentions.contains(&r.author.id)
                                 });
-                            let decrypt = s.decrypted(m.id).map(|_| 1).unwrap_or(0);
+                            // e2ee: re-render when a failure turns into plaintext (and back).
+                            let decrypt = match s.decrypted(m.id) {
+                                Some(miackalvin_client_core::store::Decrypted::Ok(_)) => 1,
+                                Some(_) => 3,
+                                None => 0,
+                            };
                             let st = match state {
                                 None => 0,
                                 Some(PendingState::Sending) => 1,

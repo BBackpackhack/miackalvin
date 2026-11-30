@@ -14,6 +14,8 @@ use miackalvin_proto::rest::{PasswordConfirm, TotpEnableRequest, TotpSetupRespon
 pub fn PrivacySettings() -> impl IntoView {
     view! {
         <h1>{t!("settings.privacy")}</h1>
+        // e2ee: devices, security key, recovery
+        <crate::screens::e2ee::EncryptionSettings/>
         <TwoFactor/>
         <Sessions/>
     }

@@ -59,6 +59,8 @@ pub fn ChatView(channel: ChannelId) -> impl IntoView {
                         <PinsPanel channel=channel/>
                     </Show>
                 </div>
+                // e2ee: setup / waiting-for-keys state and key-change notices
+                <crate::screens::e2ee::E2eeChannelBanner channel=channel/>
                 <composer::Composer channel=channel dropped=drop_files/>
                 <TypingIndicator channel=channel/>
                 <Show when=move || dragging.get()>
@@ -98,7 +100,8 @@ fn ChatHeader(channel: ChannelId) -> impl IntoView {
                 <div class="channel-title">
                     <Icon name=icon/>
                     <h1>{name}</h1>
-                    {e2ee.then(|| view! { <span class="pill-tag" data-tooltip="End-to-end encrypted"><Icon name=IconName::Lock class="icon-xs"/>"E2EE"</span> })}
+                    // e2ee: lock badge with explanation (+ peer's trust shield in DMs)
+                    {e2ee.then(|| view! { <crate::screens::e2ee::E2eeHeaderBadge channel=channel/> })}
                 </div>
                 <div class="topic" title=topic_title>{topic.unwrap_or_default()}</div>
                 <div class="spacer"></div>

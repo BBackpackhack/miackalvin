@@ -145,6 +145,11 @@ fn UserMessage(
         MessageText::Encrypted(p) => (p, true),
     });
     let (content, encrypted) = text;
+    // e2ee: file keys live inside the decrypted body; the server's copies are ciphertext.
+    let e2ee_files = ctx.peek(|s| match s.message_text(&msg) {
+        MessageText::Decrypted(b) => b.attachments.clone(),
+        _ => vec![],
+    });
     let jumbo = !encrypted && is_jumbo(&content);
     let m_popout = msg.clone();
     let m_popout2 = msg.clone();
@@ -294,7 +299,8 @@ fn UserMessage(
                         </div>
                     }.into_any()
                 }}
-                {(!msg.attachments.is_empty()).then(|| view! { <Attachments items=msg.attachments.clone()/> })}
+                {(!msg.attachments.is_empty() && msg.encrypted.is_none()).then(|| view! { <Attachments items=msg.attachments.clone()/> })}
+                {(!e2ee_files.is_empty()).then(|| view! { <crate::screens::e2ee::E2eeAttachments items=e2ee_files.clone()/> })}
                 {msg.embeds.iter().cloned().map(|e| view! { <EmbedView embed=e/> }).collect_view()}
                 {msg.stickers.iter().map(|s| {
                     let src = media(&s.key);
@@ -353,7 +359,13 @@ fn ReplyPreview(msg: Message) -> impl IntoView {
     let ctx = use_app();
     let name = ctx.peek(|s| s.display_name(msg.guild_id, msg.author.id));
     let avatar = msg.author.avatar.as_ref().and_then(|a| media(&a.key));
-    let text = format::ellipsize(&msg.content.replace('\n', " "), 120);
+    // e2ee: replies to encrypted messages show the locally decrypted text.
+    let source = ctx.peek(|s| match s.message_text(&msg) {
+        MessageText::Plain(t) => t.to_string(),
+        MessageText::Decrypted(b) => b.content.clone(),
+        MessageText::Encrypted(_) => "🔒 Encrypted message".to_string(),
+    });
+    let text = format::ellipsize(&source.replace('\n', " "), 120);
     let target = msg.id;
     let channel = msg.channel_id;
     view! {
