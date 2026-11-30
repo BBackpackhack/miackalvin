@@ -3,9 +3,12 @@
 
 -- ─── search ────────────────────────────────────────────────────────────────
 -- Full-text index over plaintext message content. E2EE messages store an
--- empty `content`, so ciphertext is never indexed. Queries must use the exact
--- same expression (`to_tsvector('simple', content)`) to hit this index.
-CREATE INDEX messages_content_fts ON messages USING GIN (to_tsvector('simple', content)) WHERE NOT deleted;
+-- empty `content`, so ciphertext is never indexed. URL punctuation is turned
+-- into spaces so words inside links are searchable. Queries must use the
+-- exact same expression to hit this index (see api/search.rs).
+CREATE INDEX messages_content_fts ON messages
+    USING GIN (to_tsvector('simple', translate(content, '/:.?=&#', '       ')))
+    WHERE NOT deleted;
 
 -- ─── media ─────────────────────────────────────────────────────────────────
 CREATE INDEX uploads_thumbnail_key ON uploads (thumbnail_key) WHERE thumbnail_key IS NOT NULL;
