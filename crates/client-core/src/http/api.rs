@@ -41,13 +41,10 @@ macro_rules! endpoints {
             pub async fn $name(&self, $($arg: $argty),*) -> Result<$ret> {
                 let query: Option<String> = opt_query!($($q)?);
                 let body: Option<String> = opt_body!($($b)?);
-                self.call(
-                    Method::$method,
-                    r::path(r::$route, &[$(&$p),*]),
-                    query,
-                    body,
-                )
-                .await
+                // Built before awaiting: the `&dyn Display` array is not
+                // `Send`, and these futures are spawned on native runtimes.
+                let path = r::path(r::$route, &[$(&$p),*]);
+                self.call(Method::$method, path, query, body).await
             }
         )*}
     };
@@ -293,6 +290,7 @@ endpoints! {
     // ── e2ee ──────────────────────────────────────────────────────────────
     fn register_device(req: &RegisterDeviceRequest) -> Device = Post E2EE_DEVICES[] body(req);
     fn delete_device(device: DeviceId) -> () = Delete E2EE_DEVICE[device];
+    fn update_device(device: DeviceId, req: &UpdateDeviceRequest) -> Device = Patch E2EE_DEVICE[device] body(req);
     fn user_devices(user: UserId) -> Vec<Device> = Get USER_DEVICES[user];
     fn user_cross_signing(user: UserId) -> CrossSigningKey = Get USER_CROSS_SIGNING[user];
     fn set_cross_signing(req: &SetCrossSigningRequest) -> () = Put E2EE_CROSS_SIGNING[] body(req);

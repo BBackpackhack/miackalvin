@@ -33,6 +33,8 @@ pub fn OverlayHost() -> impl IntoView {
         {move || ctx.ui.lightbox.get().map(|url| view! { <Lightbox url=url/> })}
         // voice: participant menus, soundboard popover, incoming DM calls
         <crate::screens::voice::VoiceOverlayHost/>
+        // e2ee: verification dialog
+        <crate::screens::e2ee::E2eeOverlays/>
     }
 }
 

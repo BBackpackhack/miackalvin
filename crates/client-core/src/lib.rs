@@ -12,7 +12,7 @@
 //!   per-slice versions and change subscriptions.
 //! * [`Client`] — one signed-in session tying the above together.
 //! * [`accounts::Accounts`] — multi-instance account list + token storage.
-//! * [`e2ee::E2ee`] — seam for the MLS implementation.
+//! * [`e2ee::E2ee`] — encryption seam; [`e2ee::E2eeManager`] is the MLS implementation.
 
 pub mod accounts;
 mod client;

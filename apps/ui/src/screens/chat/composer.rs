@@ -144,26 +144,29 @@ fn start_upload(ctx: AppCtx, uploads: RwSignal<Vec<Upload>>, file: web_sys::File
                 progress.set(sent as f32 / total as f32);
             }
         });
-        let r = client
-            .http()
-            .upload_with_progress(
-                UploadKind::Attachment,
-                UploadFile {
-                    filename: name.clone(),
-                    content_type,
-                    data,
-                },
-                Some(cb),
-            )
-            .await;
+        let file = UploadFile {
+            filename: name.clone(),
+            content_type,
+            data,
+        };
+        // e2ee: `Client::upload_attachment` encrypts files for E2EE channels
+        // client-side (the key travels inside the encrypted message).
+        let r = match ctx.ui.channel.get_untracked() {
+            Some(ch) => client.upload_attachment(ch, file, Some(cb)).await,
+            None => client
+                .http()
+                .upload_with_progress(UploadKind::Attachment, file, Some(cb))
+                .await
+                .map(|resp| AttachmentRef {
+                    upload_id: resp.upload_id,
+                    filename: Some(name.clone()),
+                    spoiler: false,
+                    description: None,
+                    waveform: None,
+                }),
+        };
         match r {
-            Ok(resp) => state.set(UploadState::Done(AttachmentRef {
-                upload_id: resp.upload_id,
-                filename: Some(name),
-                spoiler: false,
-                description: None,
-                waveform: None,
-            })),
+            Ok(att) => state.set(UploadState::Done(att)),
             Err(e) => {
                 state.set(UploadState::Failed(e.user_message()));
                 ctx.toaster
@@ -209,10 +212,8 @@ pub fn Composer(
             },
         )
     };
-    let e2ee_ok = move || {
-        ctx.client()
-            .is_some_and(|c| c.e2ee().status() == E2eeStatus::Ready)
-    };
+    // e2ee: read through the store so the composer unlocks once setup finishes.
+    let e2ee_ok = move || ctx.store(Slices::E2EE, |s| s.e2ee().status == E2eeStatus::Ready);
     let blocked = move || {
         info()
             .map(|(_, can, e2ee, _, _)| {

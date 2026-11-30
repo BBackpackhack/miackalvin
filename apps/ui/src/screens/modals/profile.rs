@@ -222,6 +222,8 @@ pub fn ProfileCard(
                         view! {
                             <div class="pc-actions">
                                 <Button block=true icon=IconName::Message on_click=move |_| ctx.open_dm(id)>{t!("user.message")}</Button>
+                                // e2ee: safety number / verification
+                                <crate::screens::e2ee::VerifyButton user=id/>
                                 {(friend.is_none()).then(|| view! {
                                     <IconButton icon=IconName::UserPlus label=t!("user.add_friend") on_click=move |_| {
                                         let username = username.clone();

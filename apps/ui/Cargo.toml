@@ -26,6 +26,8 @@ serde_json.workspace = true
 chrono.workspace = true
 uuid.workspace = true
 qrcode = { version = "0.14", default-features = false }
+# e2ee: verification QR payload encoding
+base64.workspace = true
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"

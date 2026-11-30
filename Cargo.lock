@@ -3751,11 +3751,13 @@ dependencies = [
  "async-trait",
  "axum",
  "base32",
+ "base64 0.22.1",
  "bitflags 2.13.2",
  "chrono",
  "futures",
  "gloo-timers",
  "js-sys",
+ "miackalvin-crypto",
  "miackalvin-proto",
  "miackalvin-server",
  "rand 0.8.8",
@@ -3763,6 +3765,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_urlencoded",
+ "sha2 0.10.9",
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
@@ -3773,6 +3776,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "zeroize",
 ]
 
 [[package]]
@@ -3897,6 +3901,7 @@ dependencies = [
 name = "miackalvin-ui"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "futures",
  "gloo-timers",

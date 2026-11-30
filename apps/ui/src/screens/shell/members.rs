@@ -110,6 +110,8 @@ fn MemberRow(guild: GuildId, user: UserId, offline: bool) -> impl IntoView {
                             <span class=format!("member-name ellipsis {cls}") style=css>{name}</span>
                             {owner.then(|| view! { <span class="crown" data-tooltip="Server owner"><Icon name=IconName::Crown class="icon-xs"/></span> })}
                             {bot.then(|| view! { <span class="bot-tag">"BOT"</span> })}
+                            // e2ee: trust shield while an encrypted channel is open
+                            <crate::screens::e2ee::MemberShield user=user/>
                         </div>
                         {custom().map(|c| view! { <div class="member-sub ellipsis">{c}</div> })}
                     </div>

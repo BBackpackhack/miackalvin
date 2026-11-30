@@ -40,7 +40,7 @@ const KDF_PARAMS_MAX: usize = 4096;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route(r::E2EE_DEVICES, post(register_device))
-        .route(r::E2EE_DEVICE, delete(delete_device))
+        .route(r::E2EE_DEVICE, delete(delete_device).patch(update_device))
         .route(r::USER_DEVICES, get(user_devices))
         .route(r::USER_CROSS_SIGNING, get(get_cross_signing))
         .route(r::E2EE_CROSS_SIGNING, put(put_cross_signing))
@@ -163,6 +163,33 @@ async fn register_device(
         return Err(ApiError::conflict("this session already has a device"));
     }
     tx.commit().await?;
+    notify_device_list(&state, auth.user_id).await;
+    Ok(axum::Json(device_from_row(&row)?))
+}
+
+/// Rename one of the caller's own (non-revoked) devices.
+async fn update_device(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<DeviceId>,
+    Json(req): Json<UpdateDeviceRequest>,
+) -> ApiResult<axum::Json<Device>> {
+    state.ratelimit.enforce(
+        &format!("e2ee-device-edit:{}", auth.user_id),
+        quotas::GENERAL_WRITE,
+    )?;
+    let mut v = Validator::new();
+    v.check("name", validate::display_text(&req.name, 1, 64));
+    v.finish()?;
+    let row = sqlx::query(&format!(
+        "UPDATE devices SET name = $3 WHERE id = $1 AND user_id = $2 AND NOT revoked RETURNING {DEVICE_COLS}"
+    ))
+    .bind(id.0)
+    .bind(auth.user_id.0)
+    .bind(req.name.trim())
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| ApiError::not_found("device"))?;
     notify_device_list(&state, auth.user_id).await;
     Ok(axum::Json(device_from_row(&row)?))
 }

@@ -125,6 +125,50 @@ async fn devices_cross_signing_and_key_packages() {
         Some(d1.id)
     );
 
+    // rename: own devices only, validated
+    let renamed: Device = alice
+        .patch(
+            routes::E2EE_DEVICE,
+            &[&d1.id],
+            &UpdateDeviceRequest {
+                name: "work laptop".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(renamed.name, "work laptop");
+    assert_eq!(renamed.identity_key, d1.identity_key);
+    bgw.expect(|e| {
+        matches!(e, Event::DeviceListUpdate { user_id } if *user_id == alice_id).then_some(())
+    })
+    .await;
+    assert_eq!(
+        status(
+            bob.patch::<Device, _>(
+                routes::E2EE_DEVICE,
+                &[&d1.id],
+                &UpdateDeviceRequest {
+                    name: "pwned".into()
+                }
+            )
+            .await
+        ),
+        404,
+        "someone else's device"
+    );
+    assert_eq!(
+        status(
+            alice
+                .patch::<Device, _>(
+                    routes::E2EE_DEVICE,
+                    &[&d1.id],
+                    &UpdateDeviceRequest { name: " ".into() }
+                )
+                .await
+        ),
+        400
+    );
+
     // visibility of device lists
     let seen: Vec<Device> = bob.get(routes::USER_DEVICES, &[&alice_id]).await.unwrap();
     assert_eq!(seen.len(), 1);

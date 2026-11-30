@@ -10,6 +10,8 @@ use std::collections::HashSet;
 
 /// Placeholder shown for E2EE messages this device can't decrypt.
 pub const E2EE_PLACEHOLDER: &str = "🔒 Encrypted message (E2EE not yet enabled on this device)";
+/// Placeholder while a message is being decrypted.
+pub const E2EE_DECRYPTING: &str = "🔒 Decrypting…";
 
 /// A category with its visible channels (or the uncategorised top group).
 #[derive(Clone, Debug, PartialEq)]
@@ -690,8 +692,10 @@ impl Store {
         }
         match self.decrypted.get(&m.id) {
             Some(Decrypted::Ok(body)) => MessageText::Decrypted(body),
-            Some(Decrypted::Failed(reason)) => {
-                MessageText::Encrypted(format!("🔒 Unable to decrypt message ({reason})"))
+            // The E2EE manager phrases failures as full sentences.
+            Some(Decrypted::Failed(reason)) => MessageText::Encrypted(format!("🔒 {reason}")),
+            None if self.e2ee.status == crate::e2ee::E2eeStatus::Ready => {
+                MessageText::Encrypted(E2EE_DECRYPTING.into())
             }
             None => MessageText::Encrypted(E2EE_PLACEHOLDER.into()),
         }

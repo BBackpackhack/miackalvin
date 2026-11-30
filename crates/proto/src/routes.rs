@@ -292,7 +292,7 @@ pub const REPORT: &str = "/reports/{report_id}";
 // ── e2ee ───────────────────────────────────────────────────────────────────
 /// POST `RegisterDeviceRequest` → `Device` (binds current session to device)
 pub const E2EE_DEVICES: &str = "/e2ee/devices";
-/// DELETE → 204
+/// PATCH `UpdateDeviceRequest` → `Device` (own devices); DELETE → 204
 pub const E2EE_DEVICE: &str = "/e2ee/devices/{device_id}";
 /// GET → `Vec<Device>`
 pub const USER_DEVICES: &str = "/users/{user_id}/devices";

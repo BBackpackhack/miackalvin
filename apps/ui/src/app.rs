@@ -32,7 +32,10 @@ pub fn start_session(
     creds: Credentials,
     account: Option<AccountRecord>,
 ) {
-    let client = Client::new(ClientConfig::new(base, creds));
+    let mut cfg = ClientConfig::new(base.clone(), creds);
+    // e2ee: MLS manager with IndexedDB / keychain-backed key storage.
+    cfg.e2ee = crate::screens::e2ee::make_e2ee(&base);
+    let client = Client::new(cfg);
     ctx.set_client(Some(client), account);
     ctx.phase.set(Phase::App);
 }

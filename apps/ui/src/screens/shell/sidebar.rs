@@ -328,6 +328,8 @@ fn DmRow(channel: ChannelId) -> impl IntoView {
                 <div class="ellipsis">{name}</div>
                 <Show when=group><div class="sub">{move || format!("{} members", members())}</div></Show>
             </span>
+            // e2ee: verified / unverified shield for encrypted 1:1 DMs
+            <crate::screens::e2ee::DmShield channel=channel/>
             <Badge count=Signal::derive(move || { let b = badge(); if b.mentions > 0 { b.mentions } else { u32::from(b.unread) } })/>
         </button>
     }

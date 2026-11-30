@@ -4,6 +4,7 @@
 
 pub mod auth;
 pub mod chat;
+pub mod e2ee;
 pub mod modals;
 pub mod settings;
 pub mod shell;
