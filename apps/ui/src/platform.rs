@@ -175,6 +175,22 @@ pub fn set_ptt_shortcut(accelerator: Option<String>) {
     let _ = accelerator;
 }
 
+/// Call an argument-less desktop-shell command and hand its result to `f`
+/// (desktop only; errors are ignored).
+pub fn desktop_call(cmd: &'static str, f: impl FnOnce(serde_json::Value) + 'static) {
+    #[cfg(target_arch = "wasm32")]
+    if is_desktop() {
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Ok(v) = miackalvin_client_core::tauri::invoke(cmd, &serde_json::json!({})).await
+            {
+                f(v);
+            }
+        });
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (cmd, f);
+}
+
 /// Subscribe to a desktop-shell event for the page lifetime.
 pub fn on_desktop_event(event: &str, f: impl FnMut(serde_json::Value) + 'static) {
     #[cfg(target_arch = "wasm32")]

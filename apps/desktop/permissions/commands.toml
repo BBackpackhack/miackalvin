@@ -27,3 +27,13 @@ commands.allow = ["open_external"]
 identifier = "allow-set-tray-status"
 description = "Update tray tooltip / unread state"
 commands.allow = ["set_tray_status"]
+
+[[permission]]
+identifier = "allow-keychain-status"
+description = "Report which credential store holds session tokens (and whether they survive a reboot)"
+commands.allow = ["keychain_status"]
+
+[[permission]]
+identifier = "allow-deep-link-take"
+description = "Take the deep links that arrived before the UI was listening"
+commands.allow = ["deep_link_take"]
