@@ -2,8 +2,16 @@
 resolver = "3"
 members = [
     "crates/proto",
+    "crates/markdown",
+    "crates/crypto",
+    "crates/client-core",
+    "crates/sfu",
+    "crates/voice-native",
     "server",
+    "apps/ui",
 ]
+# apps/desktop (Tauri) is built separately: see apps/desktop/README.md
+exclude = ["apps/desktop"]
 
 [workspace.package]
 version = "0.1.0"
@@ -29,6 +37,7 @@ miackalvin-crypto = { path = "crates/crypto" }
 miackalvin-client-core = { path = "crates/client-core" }
 miackalvin-sfu = { path = "crates/sfu" }
 miackalvin-voice-native = { path = "crates/voice-native" }
+miackalvin-ui = { path = "apps/ui" }
 
 # shared
 serde = { version = "1", features = ["derive"] }
