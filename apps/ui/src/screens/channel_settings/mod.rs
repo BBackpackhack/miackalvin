@@ -99,7 +99,9 @@ pub fn manage_entries(ctx: AppCtx, channel: ChannelId, include_basics: bool) -> 
     let Some(c) = ctx.peek(|s| s.channel(channel).cloned()) else {
         return vec![];
     };
-    let Some(guild) = c.guild_id else { return vec![] };
+    let Some(guild) = c.guild_id else {
+        return vec![];
+    };
     let perms = ctx.peek(|s| s.channel_permissions(channel));
     let guild_perms = ctx.peek(|s| s.guild_permissions(guild));
     let dev = ctx.store(Slices::SETTINGS, |s| s.settings().developer_mode);
