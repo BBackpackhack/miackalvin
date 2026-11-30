@@ -20,8 +20,15 @@ fn resolve(ctx: AppCtx, guild: GuildId, id: &str) -> Option<String> {
     let u = uuid::Uuid::parse_str(id).ok()?;
     ctx.peek(|s| {
         let g = s.guild(guild)?;
+        if u == guild.0 {
+            return Some(g.guild.name.clone());
+        }
         if let Some(r) = g.roles.iter().find(|r| r.id.0 == u) {
-            return Some(format!("@{}", r.name));
+            return Some(if r.name.starts_with('@') {
+                r.name.clone()
+            } else {
+                format!("@{}", r.name)
+            });
         }
         if let Some(c) = s.channel(miackalvin_proto::ChannelId(u)) {
             return Some(
@@ -172,9 +179,12 @@ fn AuditRow(guild: GuildId, entry: AuditLogEntry) -> impl IntoView {
     let avatar = actor
         .and_then(|u| ctx.peek(|s| s.user(u).and_then(|u| u.avatar.clone())))
         .and_then(|a| media(ctx, &a.key));
+    let guild_str = guild.to_string();
     let target = entry
         .target_id
         .as_deref()
+        // "updated the server" already names the target.
+        .filter(|t| *t != guild_str)
         .map(|t| {
             resolve(ctx, guild, t).unwrap_or_else(|| {
                 if t.len() > 12 {

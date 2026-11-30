@@ -46,15 +46,15 @@ pub enum Section {
 const SECTIONS: &[Section] = &[
     Section::Overview,
     Section::Roles,
-    Section::Members,
     Section::Emoji,
     Section::Stickers,
     Section::Soundboard,
+    Section::Members,
     Section::Invites,
     Section::Bans,
+    Section::Onboarding,
     Section::AuditLog,
     Section::Automod,
-    Section::Onboarding,
     Section::Webhooks,
     Section::Integrations,
     Section::Danger,
@@ -192,10 +192,12 @@ pub fn GuildSettingsView(guild: GuildId, section: &'static str) -> impl IntoView
     };
     let initial = Section::from_id(section);
     let current = RwSignal::new(initial);
-    let shown = move || {
+    // Memoised so store updates (e.g. a role change) don't re-mount the section.
+    let shown_memo = Memo::new(move |_| {
         let (perms, owner, _) = access();
         first_allowed(current.get(), perms, owner)
-    };
+    });
+    let shown = move || shown_memo.get();
     let name = move || {
         ctx.store(Slices::GUILDS, |s| {
             s.guild(guild)

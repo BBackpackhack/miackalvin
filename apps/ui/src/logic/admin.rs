@@ -25,6 +25,16 @@ pub fn fmt_duration(secs: u64) -> String {
     parts.join(" ")
 }
 
+/// "in 6d 23h" for a future instant, "expired" for a past one.
+pub fn fmt_until(t: chrono::DateTime<chrono::Utc>, now: chrono::DateTime<chrono::Utc>) -> String {
+    let secs = (t - now).num_seconds();
+    if secs <= 0 {
+        "expired".into()
+    } else {
+        format!("in {}", fmt_duration(secs as u64))
+    }
+}
+
 /// Timeout presets (label, seconds).
 pub const TIMEOUT_PRESETS: &[(&str, u64)] = &[
     ("60 seconds", 60),
@@ -384,6 +394,15 @@ mod tests {
         assert_eq!(fmt_duration(5_400), "1h 30m");
         assert_eq!(fmt_duration(604_800), "7d");
         assert_eq!(fmt_duration(90_061), "1d 1h");
+        let now = chrono::Utc::now();
+        assert_eq!(
+            fmt_until(now + chrono::Duration::seconds(604_790), now),
+            "in 6d 23h"
+        );
+        assert_eq!(
+            fmt_until(now - chrono::Duration::seconds(5), now),
+            "expired"
+        );
     }
 
     #[test]

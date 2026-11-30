@@ -63,13 +63,16 @@ so `cargo build/clippy --workspace` work without a wasm toolchain.
 | `src/screens/chat/` | Chat header, windowed message list, message rendering (replies, attachments, embeds, reactions, polls, stickers, system messages, pending/failed), composer (uploads, autocomplete, edit-last) |
 | `src/screens/modals/` | Overlay host, create/join/invite/leave guild, profile popout & modal, command palette, shortcuts, lightbox |
 | `src/screens/settings/` | Account, Profile editor (live preview), Privacy (sessions, 2FA + QR), Appearance (themes, editor, import/export), Accessibility, Voice, Notifications, Keybinds, Language |
+| `src/screens/guild_settings/` | Server settings: overview + guild theme, roles (drag reorder, permission editor), members, emoji/stickers/soundboard, invites, bans, audit log, AutoMod, onboarding, webhooks, integrations, transfer/delete |
+| `src/screens/channel_settings/` | Create-channel dialog, channel/category settings (overview, tri-state overwrites, webhooks), sidebar context menu and drag-and-drop reordering |
+| `src/screens/admin/` | Instance admin panel (`UserFlags::INSTANCE_ADMIN`), bot developer portal (user settings → Applications), shared admin kit (`kit.rs`) |
 | `src/theme/` | Theme engine (`Appearance` → CSS vars), 8 built-in themes, colour/contrast maths |
 | `src/render/` | `render_markdown(content) -> AnyView` — interim tokenizer; swap point for `miackalvin-markdown` |
 | `src/effects/` | Profile effect renderers (particles canvas, gradient, overlay) |
 | `src/voice/` | `VoiceEngine` trait + `VoiceCtl` facade (engine plugs in via `install_engine`) |
 | `src/logic/` | Pure helpers with unit tests |
 | `src/i18n/` | String tables + `t!` macro |
-| `styles/` | `tokens.css` (every themeable token), base, components, layout, chat, screens |
+| `styles/` | `tokens.css` (every themeable token), base, components, layout, chat, screens, admin |
 
 ## Adding a screen
 

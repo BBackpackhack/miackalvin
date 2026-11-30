@@ -68,15 +68,20 @@ pub fn ChannelSettingsModal(
             | ChannelKind::Voice
             | ChannelKind::Stage
     );
+    let e2ee = c0.e2ee;
     let allowed = move |s: Sec| {
         let p = perms();
         match s {
             Sec::Overview => p.contains(Permissions::MANAGE_CHANNELS),
             Sec::Permissions => p.contains(Permissions::MANAGE_ROLES),
-            Sec::Webhooks => text_like && !is_category && p.contains(Permissions::MANAGE_WEBHOOKS),
+            // Webhooks can't post into E2EE channels.
+            Sec::Webhooks => {
+                text_like && !is_category && !e2ee && p.contains(Permissions::MANAGE_WEBHOOKS)
+            }
         }
     };
-    let shown = move || {
+    // Memoised so channel updates don't re-mount the open section.
+    let shown_memo = Memo::new(move |_| {
         let s = sec.get();
         if allowed(s) {
             Some(s)
@@ -85,7 +90,8 @@ pub fn ChannelSettingsModal(
                 .into_iter()
                 .find(|s| allowed(*s))
         }
-    };
+    });
+    let shown = move || shown_memo.get();
     let nav = move |s: Sec, label: &'static str, icon: IconName| {
         view! {
             <Show when=move || allowed(s)>
@@ -545,9 +551,8 @@ fn Overwrites(guild: GuildId, channel: ChannelId) -> impl IntoView {
             <div class="ow-editor">
                 {move || {
                     let t = selected.get();
-                    let (label, _) = target_label(t);
                     view! {
-                        <h3>{if t == OverwriteTarget::Role(guild.everyone_role()) { "@everyone".to_string() } else { label }}</h3>
+                        <h3>{move || if t == OverwriteTarget::Role(guild.everyone_role()) { "@everyone".to_string() } else { target_label(t).0 }}</h3>
                         <TriGrid
                             allow=Signal::derive(move || get(t).0)
                             deny=Signal::derive(move || get(t).1)

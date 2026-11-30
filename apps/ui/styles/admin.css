@@ -6,7 +6,12 @@
 /* ── shell / layout ───────────────────────────────────────────────────── */
 
 .admin-settings .settings-content { padding-bottom: 120px; }
-.admin-settings .settings-nav h4 { padding-top: 0; }
+.admin-settings .settings-nav h4 { line-height: 1.5; }
+/* Long navs overflow: never squash items (the title is overflow:hidden). */
+.admin-settings .settings-nav nav > * { flex-shrink: 0; }
+/* Inputs without a leading icon shouldn't reserve icon space. */
+.admin-settings .input-wrap > .input:first-child,
+.create-channel .input-wrap > .input:first-child { padding-left: 12px; }
 .settings-nav .nav-sub {
   padding: var(--sp-3) 10px 4px;
   font-size: 0.68rem;
@@ -19,6 +24,8 @@
   .admin-settings { grid-template-columns: minmax(220px, 1fr) minmax(0, 880px) minmax(64px, 1fr); }
 }
 .gs-lead { margin: -12px 0 var(--sp-5); font-size: 0.92rem; }
+.admin-settings .settings-content > .row:first-child { margin-bottom: var(--sp-5); }
+.admin-settings .settings-content > .row:first-child h1 { font-size: 1.4rem; }
 .gs-toolbar { margin-bottom: var(--sp-3); gap: var(--sp-2); }
 .gs-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-3) var(--sp-4); }
 .mono { font-family: var(--stack-code); font-size: 0.86em; }
@@ -241,6 +248,9 @@ label.btn.is-disabled { opacity: 0.5; pointer-events: none; }
 
 .roles-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
 .roles-list { position: sticky; top: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.roles-list > .row { flex-wrap: wrap; }
+.roles-list > .row > .field { flex: 1 1 100%; }
+.roles-list > .row > .btn { width: 100%; }
 .role-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 70vh; overflow-y: auto; }
 .role-row {
   display: flex;
@@ -481,6 +491,10 @@ label.btn.is-disabled { opacity: 0.5; pointer-events: none; }
 .cosmetic-admin-tile .faint { font-size: 0.78rem; }
 .fx-stage { position: relative; height: 260px; border-radius: var(--radius-lg); overflow: hidden; background: var(--bg-elevated); border: 1px solid var(--border); }
 .fx-stage.small { height: 96px; }
+/* Effect layers blend with "screen"; give previews a dark card backdrop on every theme. */
+.fx-stage.small, .fx-stage .fx-card { background: color-mix(in srgb, var(--accent) 12%, #0e121b); }
+.fx-stage .fx-lines b { color: #f4f6fb; }
+.fx-stage .fx-lines span { background: #ffffff22; }
 .fx-card { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .fx-banner { height: 38%; background: var(--accent-gradient); }
 .fx-avatar { margin: -40px 0 0 16px; }

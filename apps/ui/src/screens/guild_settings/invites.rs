@@ -47,7 +47,6 @@ pub fn Invites(guild: GuildId) -> impl IntoView {
             if v.is_empty() {
                 return view! { <EmptyState title=t!("gs.invite_none").to_string()/> }.into_any();
             }
-            let now = crate::platform::local_now();
             view! {
                 <div class="admin-table invites" role="table">
                     <div class="admin-tr head" role="row">
@@ -63,7 +62,7 @@ pub fn Invites(guild: GuildId) -> impl IntoView {
                                 <span class="ellipsis">{format!("#{}", channel_name(i.channel_id))}</span>
                                 <span class="ellipsis">{i.inviter.as_ref().map(|u| u.shown_name().to_string()).unwrap_or_else(|| "—".into())}</span>
                                 <span>{match i.max_uses { Some(m) if m > 0 => format!("{} / {m}", i.uses), _ => i.uses.to_string() }}</span>
-                                <span>{i.expires_at.map(|t| dates::relative(dates::local(t), now)).unwrap_or_else(|| t!("gs.never").to_string())}</span>
+                                <span>{i.expires_at.map(|t| crate::logic::admin::fmt_until(t, chrono::Utc::now())).unwrap_or_else(|| t!("gs.never").to_string())}</span>
                                 <span class="row" style="justify-content:flex-end;gap:4px">
                                     <IconButton icon=IconName::Copy label=t!("gs.invite_copy") small=true on_click=move |_| copy(ctx, &invite_link(&code))/>
                                     <IconButton icon=IconName::Trash label=t!("gs.invite_revoke") small=true danger=true on_click=move |_| {

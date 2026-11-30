@@ -57,7 +57,8 @@ pub fn InstanceAdminView() -> impl IntoView {
     let ctx = use_app();
     let sec = RwSignal::new(Sec::Dashboard);
     let node = NodeRef::<leptos::html::Div>::new();
-    let allowed = move || is_instance_admin(&ctx);
+    let allowed_memo = Memo::new(move |_| is_instance_admin(&ctx));
+    let allowed = move || allowed_memo.get();
     view! {
         <div class="settings admin-settings instance-admin" role="dialog" aria-modal="true" aria-label=t!("admin.panel") node_ref=node
             on:keydown=move |ev: web_sys::KeyboardEvent| {

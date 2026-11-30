@@ -4,7 +4,6 @@
 use super::kit::{Load, SaveBar, copy, load_into, render_load};
 use crate::components::*;
 use crate::logic::admin::{INVITE_EXPIRY, INVITE_USES, uses_label};
-use crate::logic::dates;
 use crate::state::use_app;
 use crate::t;
 use leptos::prelude::*;
@@ -118,7 +117,6 @@ pub fn Registration() -> impl IntoView {
                 if v.is_empty() {
                     return view! { <p class="faint">{t!("admin.invite_none")}</p> }.into_any();
                 }
-                let now = crate::platform::local_now();
                 view! {
                     <div class="admin-table" role="table">
                         <div class="admin-tr head inst-inv" role="row"><span>{t!("gs.invite_code")}</span><span>{t!("gs.invite_uses")}</span><span>{t!("gs.invite_expires")}</span><span></span></div>
@@ -129,7 +127,7 @@ pub fn Registration() -> impl IntoView {
                                 <div class="admin-tr inst-inv" role="row">
                                     <span class="mono">{i.code.clone()}</span>
                                     <span>{match i.max_uses { Some(m) if m > 0 => format!("{} / {m}", i.uses), _ => i.uses.to_string() }}</span>
-                                    <span>{i.expires_at.map(|t| dates::relative(dates::local(t), now)).unwrap_or_else(|| t!("gs.never").to_string())}</span>
+                                    <span>{i.expires_at.map(|t| crate::logic::admin::fmt_until(t, chrono::Utc::now())).unwrap_or_else(|| t!("gs.never").to_string())}</span>
                                     <span class="row" style="justify-content:flex-end;gap:4px">
                                         <IconButton icon=IconName::Copy label=t!("common.copy") small=true on_click=move |_| copy(ctx, &code)/>
                                         <IconButton icon=IconName::Trash label=t!("admin.delete") small=true danger=true on_click=move |_| {

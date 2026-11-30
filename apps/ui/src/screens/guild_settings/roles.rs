@@ -116,6 +116,12 @@ pub fn Roles(guild: GuildId) -> impl IntoView {
     let dragging = RwSignal::new(None::<RoleId>);
     let drop_at = RwSignal::new(None::<(RoleId, bool)>);
     let creating = RwSignal::new(false);
+    // Only re-mount the editor when the selected role changes (or vanishes).
+    let editing = Memo::new(move |_| {
+        selected
+            .get()
+            .filter(|id| roles.with(|rs| rs.iter().any(|r| r.id == *id)))
+    });
 
     let create = move |_| {
         let Some(c) = ctx.client() else { return };
@@ -304,10 +310,9 @@ pub fn Roles(guild: GuildId) -> impl IntoView {
                 </ul>
             </div>
             <div class="role-editor-pane">
-                {move || match selected.get().and_then(|id| roles.get().into_iter().find(|r| r.id == id)) {
+                {move || match editing.get() {
                     None => view! { <EmptyState title=t!("gs.role_pick").to_string() body=t!("gs.role_pick.body")/> }.into_any(),
-                    Some(r) => {
-                        let id = r.id;
+                    Some(id) => {
                         view! {
                             <RoleEditor guild=guild role_id=id actor=actor
                                 on_move=Callback::new(move |up: bool| nudge(id, up))

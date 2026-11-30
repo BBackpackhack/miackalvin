@@ -394,7 +394,7 @@ pub const EN: super::Table = &[
     ("admin.stat_voice", "In voice"),
     ("admin.instance_name", "Instance name"),
     ("admin.version", "Version"),
-    ("admin.max_upload", "Max upload size (MB)"),
+    ("admin.max_upload", "Max upload size"),
     ("admin.features", "Features"),
     (
         "admin.user_search",
