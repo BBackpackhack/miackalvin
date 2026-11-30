@@ -6,3 +6,8 @@ pub mod fuzzy;
 pub mod grouping;
 pub mod mentions;
 pub mod qr;
+// ── community (search, links, forum, events) ──
+pub mod community_events;
+pub mod community_forum;
+pub mod community_links;
+pub mod community_search;
