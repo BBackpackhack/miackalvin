@@ -6,6 +6,8 @@ mod features_common;
 
 use common::*;
 use features_common::*;
+#[allow(unused_imports)]
+use features_common::{join, make_channel, make_role, uid};
 use miackalvin_proto::gateway::{ClientMessage, Event, UpdateVoiceState};
 use miackalvin_proto::models::*;
 use miackalvin_proto::rest::*;

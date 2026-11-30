@@ -163,7 +163,7 @@ pub async fn insert_message(state: &AppState, m: NewMessage) -> ApiResult<Messag
     }
     tx.commit().await?;
 
-    let mut msg = load_messages_by_ids(state, m.author_id, &[id])
+    let mut msg = load_messages_by_ids(state, m.ephemeral_user.unwrap_or(m.author_id), &[id])
         .await?
         .pop()
         .ok_or_else(ApiError::internal)?;

@@ -6,6 +6,8 @@ mod features_common;
 
 use common::*;
 use features_common::*;
+#[allow(unused_imports)]
+use features_common::{join, make_channel, make_role, uid};
 use miackalvin_proto::gateway::Event;
 use miackalvin_proto::models::*;
 use miackalvin_proto::rest::*;
@@ -565,7 +567,6 @@ async fn commands_install_and_interactions() {
 /// ephemeral viewer: it currently loads the new row with `viewer = author`,
 /// which the visibility filter excludes, so the call returns 500 after commit.
 #[tokio::test]
-#[ignore = "needs messages::insert_message to load ephemeral messages as m.ephemeral_user"]
 async fn ephemeral_interaction_reply() {
     let srv = TestServer::start().await;
     let alice = srv.user("alice").await;
