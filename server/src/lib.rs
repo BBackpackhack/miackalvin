@@ -18,3 +18,8 @@ pub mod voice;
 
 pub use error::{ApiError, ApiResult};
 pub use state::AppState;
+
+/// Wrap DB bytes in the proto base64 type.
+pub fn db_bytes(v: Vec<u8>) -> miackalvin_proto::bytes::Bytes {
+    miackalvin_proto::bytes::Bytes(v)
+}

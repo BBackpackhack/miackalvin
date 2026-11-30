@@ -191,6 +191,10 @@ pub fn parse_enum<T: serde::de::DeserializeOwned + Default>(s: &str) -> T {
     enum_from_str(s).unwrap_or_default()
 }
 
+pub fn parse_enum_or<T: serde::de::DeserializeOwned>(s: &str, default: T) -> T {
+    enum_from_str(s).unwrap_or(default)
+}
+
 fn guild_from_row(r: &PgRow) -> sqlx::Result<Guild> {
     Ok(Guild {
         id: GuildId(r.try_get("id")?),
