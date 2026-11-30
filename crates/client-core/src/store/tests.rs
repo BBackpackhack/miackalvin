@@ -540,13 +540,14 @@ fn member_groups_by_hoisted_role_and_presence() {
         .iter()
         .map(|g| (g.title.clone(), g.members.len()))
         .collect();
-    // `me` has no presence → offline; dave is invisible → offline
+    // `me` (connected, no echoed presence) counts as online; dave is
+    // invisible → offline
     assert_eq!(
         summary,
         vec![
             ("Admins".to_string(), 1),
-            ("Online".to_string(), 1),
-            ("Offline".to_string(), 2)
+            ("Online".to_string(), 2),
+            ("Offline".to_string(), 1)
         ]
     );
     assert_eq!(
