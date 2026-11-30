@@ -1,5 +1,6 @@
 [package]
 name = "miackalvin-ui"
+description = "Miackalvin web/desktop UI (Leptos CSR, built with trunk)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,4 +8,77 @@ license.workspace = true
 [lints]
 workspace = true
 
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "miackalvin-ui"
+path = "src/main.rs"
+
 [dependencies]
+miackalvin-proto.workspace = true
+miackalvin-client-core.workspace = true
+leptos = { version = "0.8", features = ["csr"] }
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+qrcode = { version = "0.14", default-features = false }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+gloo-timers = { version = "0.3", features = ["futures"] }
+futures.workspace = true
+web-sys = { version = "0.3", features = [
+    "Window",
+    "Document",
+    "Element",
+    "HtmlElement",
+    "HtmlInputElement",
+    "HtmlTextAreaElement",
+    "HtmlSelectElement",
+    "HtmlCanvasElement",
+    "HtmlAnchorElement",
+    "HtmlImageElement",
+    "HtmlDivElement",
+    "CanvasRenderingContext2d",
+    "CssStyleDeclaration",
+    "DomRect",
+    "DomTokenList",
+    "Event",
+    "EventTarget",
+    "KeyboardEvent",
+    "MouseEvent",
+    "WheelEvent",
+    "FocusEvent",
+    "InputEvent",
+    "ClipboardEvent",
+    "DataTransfer",
+    "DragEvent",
+    "File",
+    "FileList",
+    "FileReader",
+    "Blob",
+    "BlobPropertyBag",
+    "Url",
+    "Location",
+    "History",
+    "Navigator",
+    "Clipboard",
+    "MediaQueryList",
+    "Storage",
+    "ScrollToOptions",
+    "ScrollBehavior",
+    "ScrollIntoViewOptions",
+    "ScrollLogicalPosition",
+    "NodeList",
+    "Node",
+    "ResizeObserver",
+    "ResizeObserverEntry",
+    "IntersectionObserver",
+    "IntersectionObserverEntry",
+    "IntersectionObserverInit",
+] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+chrono = { workspace = true, features = ["wasmbind"] }

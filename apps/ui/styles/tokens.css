@@ -1,0 +1,99 @@
+/*
+ * Design tokens — the default "Midnight" theme.
+ *
+ * Every token listed in `miackalvin_proto::theme::TOKENS` is defined here
+ * (mirrors `theme::builtin::MIDNIGHT`). Theme switching overrides them via
+ * the inline style on <html>; only validated token values ever get there.
+ * Derived variables below are computed from tokens and are not themeable.
+ */
+:root {
+  /* surfaces */
+  --bg-app: #0a0c13;
+  --bg-rail: #0d1018;
+  --bg-sidebar: #11151f;
+  --bg-chat: #151a25;
+  --bg-elevated: #1b2130;
+  --bg-input: #1e2433;
+  --bg-hover: #222939;
+  --bg-active: #2a3246;
+  --bg-overlay: #05070cb8;
+  --bg-gradient: linear-gradient(160deg, #161c29, #131826, #10141f);
+  /* text */
+  --text-normal: #dde2ee;
+  --text-muted: #9aa3b9;
+  --text-faint: #6f788e;
+  --text-heading: #f4f6fb;
+  --text-link: #7cc4ff;
+  --text-on-accent: #ffffff;
+  /* accents */
+  --accent: #7565ff;
+  --accent-hover: #8a7cff;
+  --accent-soft: #7565ff2e;
+  --accent-gradient: linear-gradient(135deg, #7565ff, #3fc8c0);
+  --success: #3ecf8e;
+  --warning: #f5b84a;
+  --danger: #f2545b;
+  --mention-bg: #f5b84a1c;
+  --mention-border: #f5b84a;
+  --status-online: #3ecf8e;
+  --status-idle: #f5b84a;
+  --status-dnd: #f2545b;
+  --status-offline: #6f788e;
+  --border: #ffffff14;
+  --scrollbar: #ffffff22;
+  --code-bg: #0e121b;
+  --spoiler-bg: #2a3246;
+  /* shape */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-avatar: 64px;
+  --space-unit: 4px;
+  --font-size-base: 15px;
+  --message-gap: 14px;
+  --shadow-strength: 1;
+  --blur-strength: 18px;
+  --saturation: 1;
+  /* type */
+  --font-body: Inter;
+  --font-heading: Inter;
+  --font-code: JetBrains Mono;
+  /* motion */
+  --motion-fast: 120ms;
+  --motion-normal: 200ms;
+
+  /* ── appearance (set by the app, not by themes) ── */
+  --font-scale: 1;
+  --user-saturation: 1;
+
+  /* ── derived ── */
+  --sp-1: var(--space-unit);
+  --sp-2: calc(var(--space-unit) * 2);
+  --sp-3: calc(var(--space-unit) * 3);
+  --sp-4: calc(var(--space-unit) * 4);
+  --sp-5: calc(var(--space-unit) * 5);
+  --sp-6: calc(var(--space-unit) * 6);
+  --sp-8: calc(var(--space-unit) * 8);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / calc(0.25 * var(--shadow-strength)));
+  --shadow-md: 0 6px 18px rgb(0 0 0 / calc(0.28 * var(--shadow-strength))),
+    0 1px 3px rgb(0 0 0 / calc(0.18 * var(--shadow-strength)));
+  --shadow-lg: 0 24px 64px rgb(0 0 0 / calc(0.42 * var(--shadow-strength))),
+    0 4px 14px rgb(0 0 0 / calc(0.22 * var(--shadow-strength)));
+  --glass: color-mix(in srgb, var(--bg-elevated) 84%, transparent);
+  --glass-strong: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
+  --ring: 0 0 0 2px var(--bg-chat), 0 0 0 4px var(--accent);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --stack-body: var(--font-body), Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --stack-heading: var(--font-heading), var(--font-body), Inter, system-ui, sans-serif;
+  --stack-code: var(--font-code), "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --rail-w: 72px;
+  --sidebar-w: 252px;
+  --members-w: 252px;
+  --header-h: 52px;
+  color-scheme: dark;
+}
+
+:root[data-theme-base="light"] {
+  color-scheme: light;
+}

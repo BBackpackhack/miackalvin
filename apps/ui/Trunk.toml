@@ -1,0 +1,35 @@
+[build]
+target = "index.html"
+dist = "dist"
+public_url = "/"
+filehash = true
+# `trunk build --release` uses the size-optimised workspace profile.
+cargo_profile = "wasm-release"
+
+# The instance's CSP forbids inline scripts: move trunk's loader into a file.
+[[hooks]]
+stage = "post_build"
+command = "sh"
+command_arguments = ["build/externalize-loader.sh"]
+
+[watch]
+ignore = ["dist"]
+
+# `trunk serve` dev loop: proxy the API, gateway and media to a local instance
+# (see README.md). Port 1420 matches the Tauri dev URL.
+[serve]
+addresses = ["127.0.0.1"]
+port = 1420
+
+[[proxy]]
+backend = "http://127.0.0.1:8080/api"
+
+[[proxy]]
+backend = "http://127.0.0.1:8080/media"
+
+[[proxy]]
+backend = "http://127.0.0.1:8080/gifs"
+
+[[proxy]]
+backend = "ws://127.0.0.1:8080/gateway"
+ws = true
