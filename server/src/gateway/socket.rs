@@ -290,6 +290,7 @@ async fn run(
         }
     };
 
+    drop(out_rx);
     state.registry.mark_disconnected(&sess);
     // Presence goes offline only when the session is swept (after the resume
     // window), see `app::spawn_background`.

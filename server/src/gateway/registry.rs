@@ -171,10 +171,16 @@ impl Registry {
     }
 
     /// Socket dropped: keep the session around for resume.
+    /// The socket task ended. Callers must drop their `Receiver` first: we only
+    /// detach if the current sender's receiver is gone, so a socket that already
+    /// resumed this session (before the server noticed the old one died) keeps
+    /// receiving events.
     pub fn mark_disconnected(&self, sess: &GatewaySession) {
         let mut s = sess.state.lock();
-        s.tx = None;
-        s.disconnected_at = Some(Instant::now());
+        if s.tx.as_ref().is_none_or(|tx| tx.is_closed()) {
+            s.tx = None;
+            s.disconnected_at = Some(Instant::now());
+        }
     }
 
     /// Remove sessions that have been disconnected longer than the resume window.
@@ -364,6 +370,7 @@ mod tests {
             rx.recv().await,
             Some(Outbound::Dispatch { seq: 1, .. })
         ));
+        drop(rx);
         r.mark_disconnected(&s);
         s.push(ev());
         s.push(ev());
@@ -378,6 +385,27 @@ mod tests {
         assert!(r.resume(&s.id, SessionId::new(), 4).is_none());
         // future seq is rejected
         assert!(r.resume(&s.id, auth, 99).is_none());
+    }
+
+    #[tokio::test]
+    async fn stale_socket_cleanup_does_not_detach_resumed_socket() {
+        let r = Registry::new();
+        let auth = SessionId::new();
+        let (s, rx_old) = r.register(UserId::new(), auth, []);
+        // Client resumes on a new socket before the old task has noticed the drop.
+        let (_, mut rx_new, _) = r.resume(&s.id, auth, 0).unwrap();
+        // Old socket task finally ends: drops its receiver, then marks disconnected.
+        drop(rx_old);
+        r.mark_disconnected(&s);
+        s.push(ev());
+        assert!(
+            matches!(rx_new.recv().await, Some(Outbound::Dispatch { seq: 1, .. })),
+            "resumed socket must still get events"
+        );
+        // When the live socket goes away, the session is detached for real.
+        drop(rx_new);
+        r.mark_disconnected(&s);
+        assert!(s.state.lock().disconnected_at.is_some());
     }
 
     #[test]
