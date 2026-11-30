@@ -379,6 +379,7 @@ pub const EN: super::Table = &[
     ),
     ("voice.live", "LIVE"),
     ("voice.live.watch", "Watch stream"),
+    ("voice.live.viewers", "{count} watching"),
     ("voice.live.stop_watching", "Stop watching"),
     ("voice.live.is_live", "{name} is live"),
     (

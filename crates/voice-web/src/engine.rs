@@ -822,6 +822,11 @@ async fn signal(shared: &Shared, generation: u64, sig: VoiceSignal) -> Result<()
             }
         }
         VoiceSignal::TrackMap { tracks } => shared.borrow_mut().apply_track_map(tracks),
+        VoiceSignal::StreamViewers { user_id, count } => {
+            shared
+                .borrow()
+                .emit(EngineEvent::StreamViewers { user_id, count });
+        }
         VoiceSignal::Speaking { users } => {
             let st = shared.borrow();
             let me = st.session.as_ref().map(|s| s.me);

@@ -205,6 +205,11 @@ pub enum EngineEvent {
     LocalTrackStopped(TrackKind),
     /// Result of [`VoiceEngine::refresh_devices`] (or a device change).
     Devices(Vec<DeviceInfo>),
+    /// Go Live viewer count for `user_id`'s stream changed (from the SFU).
+    StreamViewers {
+        user_id: UserId,
+        count: u32,
+    },
     /// Something went wrong; human-readable.
     Error(String),
 }

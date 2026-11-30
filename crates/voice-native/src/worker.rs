@@ -480,6 +480,9 @@ impl Worker {
                 }
             }
             PeerEvent::Speaking(users) => self.emit(EngineEvent::Speaking(users)),
+            PeerEvent::StreamViewers { user_id, count } => {
+                self.emit(EngineEvent::StreamViewers { user_id, count })
+            }
         }
     }
 

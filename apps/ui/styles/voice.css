@@ -716,3 +716,14 @@ img.sb-emoji { width: 20px; height: 20px; object-fit: contain; }
   .tile, .call-btn.busy, .pulse-dot, .incoming-call .ringing, .keybind-capture.recording { animation: none; }
   .vu-fill { transition: none; }
 }
+
+/* Go Live viewer count inside the LIVE badge */
+.live-badge .live-viewers {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  padding-left: 6px;
+  border-left: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  font-variant-numeric: tabular-nums;
+}

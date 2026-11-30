@@ -74,6 +74,8 @@ pub struct VoiceCtl {
     pub deafened: RwSignal<bool>,
     /// Remote users the SFU reports as speaking.
     pub speaking: RwSignal<Vec<UserId>>,
+    /// Go Live viewer counts per streamer (from the SFU).
+    pub stream_viewers: RwSignal<std::collections::BTreeMap<UserId, u32>>,
     /// Whether we are currently transmitting.
     pub local_speaking: RwSignal<bool>,
     /// Media engine present and able to do audio.
@@ -156,6 +158,7 @@ impl VoiceCtl {
             muted: RwSignal::new(false),
             deafened: RwSignal::new(false),
             speaking: RwSignal::new(vec![]),
+            stream_viewers: RwSignal::new(Default::default()),
             local_speaking: RwSignal::new(false),
             has_media: RwSignal::new(false),
             media_state: RwSignal::new(MediaState::Idle),
@@ -270,6 +273,13 @@ impl VoiceCtl {
                 self.media_state.set(s);
             }
             EngineEvent::LocalSpeaking(b) => self.local_speaking.set(b),
+            EngineEvent::StreamViewers { user_id, count } => self.stream_viewers.update(|m| {
+                if count == 0 {
+                    m.remove(&user_id);
+                } else {
+                    m.insert(user_id, count);
+                }
+            }),
             EngineEvent::Speaking(users) => {
                 if self.speaking.with_untracked(|s| *s != users) {
                     self.speaking.set(users);
@@ -409,6 +419,7 @@ impl VoiceCtl {
     fn reset_session_state(&self) {
         self.joined_here.set(false);
         self.speaking.set(vec![]);
+        self.stream_viewers.set(Default::default());
         self.remote_tracks.set(vec![]);
         self.camera_on.set(false);
         self.screen_on.set(false);

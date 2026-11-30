@@ -67,6 +67,10 @@ pub enum PeerEvent {
     Video(MediaFrame),
     Tracks(Vec<TrackChange>),
     Speaking(Vec<UserId>),
+    StreamViewers {
+        user_id: UserId,
+        count: u32,
+    },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -289,6 +293,10 @@ impl Peer {
                 if !changes.is_empty() {
                     self.events.push(PeerEvent::Tracks(changes));
                 }
+            }
+            VoiceSignal::StreamViewers { user_id, count } => {
+                self.events
+                    .push(PeerEvent::StreamViewers { user_id, count });
             }
             VoiceSignal::Speaking { users } => {
                 let me = self.me;

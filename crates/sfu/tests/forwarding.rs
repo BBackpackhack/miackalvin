@@ -29,6 +29,7 @@ struct Seen {
     last_audio: Option<Vec<u8>>,
     last_video: Option<Vec<u8>>,
     speaking: Vec<UserId>,
+    viewers: HashMap<UserId, u32>,
     connected: bool,
 }
 
@@ -179,6 +180,9 @@ impl World {
                             c.seen.last_video = Some(f.data.to_vec());
                         }
                         PeerEvent::Speaking(u) => c.seen.speaking = u,
+                        PeerEvent::StreamViewers { user_id, count } => {
+                            c.seen.viewers.insert(user_id, count);
+                        }
                         PeerEvent::State(s) => {
                             c.seen.connected = s == miackalvin_voice_api::ConnectionState::Connected
                         }
@@ -447,6 +451,13 @@ async fn screen_share_only_reaches_watchers() {
     })
     .await;
     assert_eq!(w.clients[c].seen.video.get(&ua).copied().unwrap_or(0), 0);
+    // Everyone in the room (incl. the streamer) learns the viewer count.
+    w.pump_until("viewer count 1", |w| {
+        [a, c]
+            .iter()
+            .all(|&i| w.clients[i].seen.viewers.get(&ua) == Some(&1))
+    })
+    .await;
     let cinfo = w.sfu.info(w.clients[c].id.clone()).await.unwrap().unwrap();
     assert!(
         !cinfo
@@ -454,11 +465,15 @@ async fn screen_share_only_reaches_watchers() {
             .iter()
             .any(|t| t.kind == TrackKind::ScreenVideo)
     );
-    // B stops watching → its m-line is stopped.
+    // B stops watching → its m-line is stopped and the count drops to 0.
     w.sfu
         .watch_stream(w.clients[b].id.clone(), ua, false)
         .await
         .unwrap();
+    w.pump_until("viewer count 0", |w| {
+        w.clients[a].seen.viewers.get(&ua) == Some(&0)
+    })
+    .await;
     let bid = w.clients[b].id.clone();
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {

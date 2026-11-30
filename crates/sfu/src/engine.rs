@@ -263,6 +263,28 @@ impl Engine {
             .fold(tick, Instant::min)
     }
 
+    /// Participants in `room` watching `target`'s Go Live stream.
+    fn viewer_count(&self, room: RoomId, target: UserId) -> u32 {
+        self.parts
+            .values()
+            .filter(|p| p.room == room && p.id.user != target && p.sub.watching.contains(&target))
+            .count() as u32
+    }
+
+    /// Tell everyone in `room` the current viewer count of `target`'s stream.
+    fn broadcast_viewers(&self, room: RoomId, target: UserId) {
+        let count = self.viewer_count(room, target);
+        for p in self.parts.values().filter(|p| p.room == room) {
+            self.emit(
+                &p.id,
+                VoiceSignal::StreamViewers {
+                    user_id: target,
+                    count,
+                },
+            );
+        }
+    }
+
     fn emit(&self, to: &ParticipantId, signal: VoiceSignal) {
         let _ = self.events.send(SfuEvent::Signal {
             to: to.clone(),
@@ -366,6 +388,7 @@ impl Engine {
                         if changed {
                             let room = p.room;
                             self.dirty_rooms.insert(room);
+                            self.broadcast_viewers(room, target);
                         }
                     }
                 });
@@ -436,6 +459,25 @@ impl Engine {
                 },
             );
         }
+        // Current Go Live viewer counts for the newcomer.
+        let streamers: std::collections::BTreeSet<UserId> = self
+            .parts
+            .values()
+            .filter(|p| p.room == room)
+            .flat_map(|p| p.sub.watching.iter().copied())
+            .collect();
+        for target in streamers {
+            let count = self.viewer_count(room, target);
+            if count > 0 {
+                self.emit(
+                    &id,
+                    VoiceSignal::StreamViewers {
+                        user_id: target,
+                        count,
+                    },
+                );
+            }
+        }
         tracing::debug!(user = %id.user, %room, "SFU join");
     }
 
@@ -453,6 +495,9 @@ impl Engine {
             rtc.disconnect();
         }
         self.dirty_rooms.insert(part.room);
+        for target in &part.sub.watching {
+            self.broadcast_viewers(part.room, *target);
+        }
         tracing::debug!(user = %part.id.user, room = %part.room, "SFU leave");
         Some(part.id)
     }

@@ -56,6 +56,8 @@ pub enum VoiceSignal {
     },
     /// Client → server: subscribe/unsubscribe a user's stream (Go Live viewers).
     WatchStream { user_id: UserId, watch: bool },
+    /// Server → client: how many participants are watching `user_id`'s Go Live stream.
+    StreamViewers { user_id: UserId, count: u32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -257,7 +257,19 @@ pub fn Tile(key: TileKey, channel: ChannelId, #[prop(optional)] size: TileSize) 
                     }}
                 </div>
             </Show>
-            {stream.then(|| view! { <span class="live-badge" aria-label=t!("voice.live")>{t!("voice.live")}</span> })}
+            {stream.then(|| view! {
+                <span class="live-badge" aria-label=t!("voice.live")>
+                    {t!("voice.live")}
+                    {move || {
+                        let n = ctx.voice.stream_viewers.with(|m| m.get(&user).copied().unwrap_or(0));
+                        (n > 0).then(|| view! {
+                            <span class="live-viewers" aria-label=t!("voice.live.viewers", count = n)>
+                                <Icon name=IconName::Eye class="icon-xs"/>{n}
+                            </span>
+                        })
+                    }}
+                </span>
+            })}
             <div class="tile-name">
                 {move || info.with(|i| i.server_muted).then(|| view! { <span class="tile-flag danger" aria-label=t!("voice.server_muted")><Icon name=IconName::MicOff class="icon-xs"/></span> })}
                 {move || info.with(|i| i.muted && !i.server_muted && !stream).then(|| view! { <span class="tile-flag" aria-label=t!("voice.muted")><Icon name=IconName::MicOff class="icon-xs"/></span> })}
