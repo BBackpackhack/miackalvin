@@ -7,6 +7,7 @@
 //!   ownership/kind and marks it claimed.
 
 pub mod fetch;
+pub mod process;
 
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
