@@ -170,8 +170,11 @@ pub fn spawn_background(state: AppState) {
         let mut tick = tokio::time::interval(Duration::from_secs(15));
         loop {
             tick.tick().await;
-            for user in s.registry.sweep() {
-                s.voice.session_closed(&s, "", user).await;
+            for (gw_session, user, went_offline) in s.registry.sweep() {
+                s.voice.session_closed(&s, &gw_session, user).await;
+                if !went_offline {
+                    continue;
+                }
                 let offline = miackalvin_proto::models::Presence {
                     user_id: user,
                     status: miackalvin_proto::models::Status::Offline,
