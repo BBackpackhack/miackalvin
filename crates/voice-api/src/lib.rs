@@ -48,7 +48,10 @@ pub const FRAME_MS: u32 = 20;
 pub const FRAME_SAMPLES: usize = (SAMPLE_RATE / 1000 * FRAME_MS) as usize;
 
 /// Parameters for one voice session, normally built from `VOICE_READY`.
-#[derive(Clone, Debug, PartialEq)]
+///
+/// Serializable so that a UI can hand it to an engine running in another
+/// process (the desktop shell's native engine, `voice_join` command).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct JoinOptions {
     pub channel_id: ChannelId,
     /// Our own user id (used to ignore our own tracks / speaking state).
@@ -179,7 +182,12 @@ pub struct Capabilities {
 }
 
 /// Events emitted by an engine.
-#[derive(Clone, Debug, PartialEq)]
+///
+/// Serialized adjacently tagged (`{"type": "connection_state", "data":
+/// "connected"}`) when an engine runs out of process: the desktop shell
+/// forwards its native engine's events to the webview as `voice-event`s.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub enum EngineEvent {
     /// Send to the gateway as `ClientMessage::VoiceSignal(..)`.
     Signal(VoiceSignal),
@@ -308,6 +316,65 @@ mod tests {
         assert_eq!(clamp_volume(-1.0), 0.0);
         assert_eq!(clamp_volume(f32::NAN), 1.0);
         assert_eq!(clamp_volume(0.5), 0.5);
+    }
+
+    #[test]
+    fn engine_events_roundtrip_as_json() {
+        let user = UserId(uuid::Uuid::from_u128(7));
+        let events = vec![
+            EngineEvent::Signal(VoiceSignal::Offer { sdp: "v=0".into() }),
+            EngineEvent::ConnectionState(ConnectionState::Connected),
+            EngineEvent::LocalSpeaking(true),
+            EngineEvent::Speaking(vec![user]),
+            EngineEvent::RemoteTrackAdded {
+                user_id: user,
+                kind: TrackKind::Audio,
+            },
+            EngineEvent::RemoteTrackRemoved {
+                user_id: user,
+                kind: TrackKind::Video,
+            },
+            EngineEvent::LocalTrackStarted(TrackKind::ScreenVideo),
+            EngineEvent::LocalTrackStopped(TrackKind::Video),
+            EngineEvent::Devices(vec![DeviceInfo {
+                id: "hw:0".into(),
+                label: "Mic".into(),
+                kind: DeviceKind::AudioInput,
+                is_default: true,
+            }]),
+            EngineEvent::StreamViewers {
+                user_id: user,
+                count: 3,
+            },
+            EngineEvent::Error("boom".into()),
+        ];
+        for e in events {
+            let json = serde_json::to_string(&e).unwrap();
+            let back: EngineEvent = serde_json::from_str(&json).unwrap();
+            assert_eq!(back, e, "{json}");
+        }
+        let json =
+            serde_json::to_value(EngineEvent::ConnectionState(ConnectionState::Failed)).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"type": "connection_state", "data": "failed"})
+        );
+    }
+
+    #[test]
+    fn join_options_roundtrip_as_json() {
+        let opts = JoinOptions {
+            channel_id: ChannelId(uuid::Uuid::from_u128(1)),
+            user_id: UserId(uuid::Uuid::from_u128(2)),
+            ice_servers: vec![IceServer {
+                urls: vec!["stun:example.org".into()],
+                username: None,
+                credential: None,
+            }],
+            bitrate: 64_000,
+        };
+        let json = serde_json::to_string(&opts).unwrap();
+        assert_eq!(serde_json::from_str::<JoinOptions>(&json).unwrap(), opts);
     }
 
     #[test]

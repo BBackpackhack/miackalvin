@@ -27,6 +27,32 @@ Commands (each needs its permission in `permissions/commands.toml` *and* a grant
 `open_external {url}` (http/https/mailto only), `set_tray_status {unread: bool|number, mentions}`, `deep_link_take`.
 Events: `ptt` (bool), `tray-action` (`toggle-mute` / `toggle-deafen`), `deep-link` (normalised `miackalvin://invite/<code>`).
 
+Native voice engine (`src/voice.rs`, arguments in snake_case, all validated by the shell): `voice_capabilities`
+(→ `{capabilities, audio: {input, output, warning}}`), `voice_join {opts}`, `voice_leave`, `voice_signal {signal}`,
+`voice_set_mute {muted}`, `voice_set_deaf {deafened}`, `voice_set_input_mode {mode}`, `voice_set_ptt {active}`,
+`voice_set_vad_threshold {threshold_db}` (-100…0), `voice_set_noise_suppression {enabled}`,
+`voice_apply_settings {settings}`, `voice_set_input_device / voice_set_output_device {device_id}`,
+`voice_refresh_devices`, `voice_set_user_volume {user_id, volume}`, `voice_set_output_volume {volume}` (volumes 0…2),
+`voice_play_clip {bytes: base64 ≤ 1 MiB, volume}`, `voice_stats` (→ `VoiceStats` + `output` meter + `clips`).
+Its events arrive as `voice-event` (the serde form of `miackalvin_voice_api::EngineEvent`), main window only.
+
+## Voice engines
+
+* **Browser / webview WebRTC** (`miackalvin-voice-web`) — audio, camera, screen share. Used in the browser, and in
+  the desktop app when the webview has `RTCPeerConnection`.
+* **Native** (`miackalvin-voice-native`, hosted by the shell: str0m WebRTC, cpal audio, Opus, RNNoise, VAD/PTT,
+  soundboard mixing) — used automatically when the webview has **no** `RTCPeerConnection` (e.g. Arch/CachyOS
+  WebKitGTK), or on request via *Voice & Video → Use native audio engine (desktop)* (a per-device setting; switching
+  applies immediately, or after the current call). The UI talks to it through `DesktopNativeEngine`
+  (`apps/ui/src/voice/native.rs`); signalling still flows through the UI's gateway connection.
+* **Audio-only mode**: with the native engine, camera and screen-share buttons are disabled with an explanation,
+  others' cameras / Go Live streams show as avatar tiles with a "can't be shown" hint, and echo cancellation is
+  unavailable. Soundboard clips and chimes are mixed natively. Global push-to-talk `ptt` events reach the engine
+  through the UI (`voice_set_ptt`).
+* **No audio devices**: when cpal finds no microphone and/or speaker, that side runs silent and the UI shows a
+  warning (toast on join, and in the settings). Unknown device ids (synced from another machine / the browser
+  engine) fall back to the system default.
+
 * **Tokens** live in the platform store (Keychain, Credential Manager, Secret Service). On Linux without a Secret
   Service provider (minimal window managers, headless) they fall back to the kernel keyring — kept until reboot —
   and `keychain_status.warning` is shown once by the UI.
@@ -51,15 +77,24 @@ report and exits 0/1. It runs twice: once without a Secret Service (kernel-keyri
 throwaway in-memory Secret Service (`scripts/mock-secret-service.py`; needs python3 with dbus-python, PyGObject
 and cryptography — skipped otherwise). Needs `xvfb-run`, `xauth`, `dbus-run-session`, `keyctl`.
 
+**Voice** (first run, `--voice=first|all|none`): when the dev Postgres answers on :55432 the script also starts a
+throwaway server (fresh `t_desktop_selftest_*` database, random ports, SFU on 127.0.0.1) and
+`miackalvin-voice-peer` (a second participant on the native engine with an in-memory tone). The app signs in
+through its UI, turns noise suppression off in the settings, joins the voice channel from the sidebar and must
+reach *connected*, play the peer's tone, show the speaking ring and be heard by the peer; push-to-talk via real X
+key events, clip playback, the leave chime and leaving are checked too. The app's native engine sees no audio
+devices in the self-test (the machine's sound hardware is never opened) and uses a tone as its microphone. Server,
+peer and database are removed afterwards.
+
 The `self-test` feature is never enabled for release bundles, and is inert without the environment variable.
 
 ## Linux caveats
 
 * **WebRTC** needs a WebKitGTK built with `ENABLE_WEB_RTC`. Some distributions (e.g. Arch's `webkit2gtk-4.1`
-  2.54) ship without it: `getUserMedia` works but `RTCPeerConnection` does not exist, so voice/video calls can't
-  connect in the desktop app there. The self-test reports this as SKIP (`MIACKALVIN_SELF_TEST_REQUIRE_WEBRTC=1`
-  turns it into a failure).
+  2.54) ship without it: `getUserMedia` works but `RTCPeerConnection` does not exist. The app then uses the
+  native voice engine (audio only; see *Voice engines*). The self-test reports the missing WebRTC as SKIP
+  (`MIACKALVIN_SELF_TEST_REQUIRE_WEBRTC=1` turns it into a failure).
 * **Global push-to-talk** uses X11 key grabs. Under Wayland they only fire while an XWayland window has focus;
-  a Wayland-native implementation would use the XDG GlobalShortcuts portal.
+  a Wayland-native implementation (XDG GlobalShortcuts portal) is not done yet.
 * **Tray** needs `libayatana-appindicator3` (or `libappindicator3`) at runtime. The unread / mention state is
   drawn into the tray icon because AppIndicator has no tooltips.

@@ -174,18 +174,18 @@ pub fn CallControls(channel: ChannelId) -> impl IntoView {
                 {(!stage).then(|| view! {
                     <CallButton
                         icon=Signal::derive(|| IconName::Video)
-                        label=Signal::derive(move || if ctx.voice.camera_on.get() { t!("voice.camera.off") } else if b.can_stream.get() { t!("voice.camera.on") } else { t!("voice.no_stream_permission") })
+                        label=Signal::derive(move || if !ctx.voice.caps.get().video { t!("voice.native.no_video") } else if ctx.voice.camera_on.get() { t!("voice.camera.off") } else if b.can_stream.get() { t!("voice.camera.on") } else { t!("voice.no_stream_permission") })
                         on=ctx.voice.camera_on
                         busy=camera_busy
-                        disabled=Signal::derive(move || !b.can_stream.get() && !ctx.voice.camera_on.get())
+                        disabled=Signal::derive(move || !ctx.voice.caps.get().video || (!b.can_stream.get() && !ctx.voice.camera_on.get()))
                         on_click=move |_| ctx.voice.toggle_camera(&ctx)
                     />
                     <CallButton
                         icon=Signal::derive(|| IconName::Monitor)
-                        label=Signal::derive(move || if ctx.voice.screen_on.get() { t!("voice.screen.stop") } else if b.can_stream.get() { t!("voice.screen.start") } else { t!("voice.no_stream_permission") })
+                        label=Signal::derive(move || if !ctx.voice.caps.get().screen_share { t!("voice.native.no_screen") } else if ctx.voice.screen_on.get() { t!("voice.screen.stop") } else if b.can_stream.get() { t!("voice.screen.start") } else { t!("voice.no_stream_permission") })
                         on=ctx.voice.screen_on
                         busy=screen_busy
-                        disabled=Signal::derive(move || !b.can_stream.get() && !ctx.voice.screen_on.get())
+                        disabled=Signal::derive(move || !ctx.voice.caps.get().screen_share || (!b.can_stream.get() && !ctx.voice.screen_on.get()))
                         on_click=screen_click
                     />
                 })}
@@ -251,7 +251,9 @@ pub fn DmCallButtons(channel: ChannelId) -> impl IntoView {
     view! {
         <Show when=move || !here()>
             <IconButton icon=IconName::Phone label=t!("voice.dm.start") tooltip_pos="bottom" on_click=move |_| ctx.voice.join(&ctx, None, channel)/>
-            <IconButton icon=IconName::Video label=t!("voice.dm.start_video") tooltip_pos="bottom" on_click=move |_| ctx.voice.join_with_video(&ctx, None, channel)/>
+            <Show when=move || ctx.voice.caps.get().video>
+                <IconButton icon=IconName::Video label=t!("voice.dm.start_video") tooltip_pos="bottom" on_click=move |_| ctx.voice.join_with_video(&ctx, None, channel)/>
+            </Show>
         </Show>
     }
 }

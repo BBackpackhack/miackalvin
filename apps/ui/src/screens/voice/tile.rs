@@ -75,7 +75,7 @@ pub fn Tile(key: TileKey, channel: ChannelId, #[prop(optional)] size: TileSize) 
         }
         let track = ctx.voice.remote_tracks.with(|t| t.contains(&(user, kind)));
         let flag = info.with(|i| if stream { i.streaming } else { i.video });
-        track && flag && (!stream || watching())
+        ctx.voice.caps.get().video && track && flag && (!stream || watching())
     });
     let speaking = move || {
         !stream
@@ -239,6 +239,12 @@ pub fn Tile(key: TileKey, channel: ChannelId, #[prop(optional)] size: TileSize) 
                             <Avatar name=i.name.clone() src=i.avatar.and_then(|k| media(&k)) size=avatar_size hue=hue_of(&user.0) speaking=Signal::derive(speaking)/>
                         }
                     }}
+                    // Native (audio-only) engine: their camera is on but can't be shown.
+                    {(!is_me).then(|| view! {
+                        <Show when=move || info.with(|i| i.video) && !ctx.voice.caps.get().video>
+                            <p class="tile-live-text tile-video-hint">{t!("voice.native.video_hidden")}</p>
+                        </Show>
+                    })}
                 </div>
             </Show>
             <Show when=move || stream && !has_video.get()>
@@ -252,7 +258,12 @@ pub fn Tile(key: TileKey, channel: ChannelId, #[prop(optional)] size: TileSize) 
                     } else {
                         view! {
                             <p class="tile-live-text">{move || t!("voice.live.is_live", name = info.with(|i| i.name.clone()))}</p>
-                            <Button size=Size::Sm icon=IconName::Eye on_click=move |_| ctx.voice.watch(user, true)>{t!("voice.live.watch")}</Button>
+                            <Show
+                                when=move || ctx.voice.caps.get().video
+                                fallback=|| view! { <p class="tile-live-text tile-video-hint">{t!("voice.native.stream_hidden")}</p> }
+                            >
+                                <Button size=Size::Sm icon=IconName::Eye on_click=move |_| ctx.voice.watch(user, true)>{t!("voice.live.watch")}</Button>
+                            </Show>
                         }.into_any()
                     }}
                 </div>

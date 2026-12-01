@@ -692,6 +692,54 @@ pub const EN: super::Table = &[
         "Restore defaults for devices, input and processing. Per-user volumes and favourite sounds are kept.",
     ),
     ("voice.settings.reset_done", "Voice settings reset"),
+    // voice: desktop native (audio-only) engine
+    ("voice.native.no_devices", "No audio devices"),
+    (
+        "voice.native.no_video",
+        "Video isn't available with the native audio engine",
+    ),
+    (
+        "voice.native.no_screen",
+        "Screen sharing isn't available with the native audio engine",
+    ),
+    (
+        "voice.native.video_hidden",
+        "Camera on — video can't be shown with the native audio engine",
+    ),
+    (
+        "voice.native.stream_hidden",
+        "Streams can't be watched with the native audio engine",
+    ),
+    ("voice.settings.engine", "Audio engine"),
+    ("voice.settings.native", "Use native audio engine (desktop)"),
+    (
+        "voice.settings.native_body",
+        "Run voice in the app itself instead of the web view: push-to-talk and noise suppression without the web view in the loop. Audio only — no camera or screen sharing.",
+    ),
+    (
+        "voice.settings.engine_web",
+        "In use: the web view's WebRTC engine (audio, camera and screen sharing).",
+    ),
+    (
+        "voice.settings.engine_native",
+        "In use: the native audio engine (audio only).",
+    ),
+    (
+        "voice.settings.engine_no_webrtc",
+        "This system's web view has no WebRTC, so the native audio engine is always used. Camera and screen sharing aren't available.",
+    ),
+    (
+        "voice.settings.engine_pending",
+        "Takes effect when you leave the current call.",
+    ),
+    (
+        "voice.settings.echo_native",
+        "Not available with the native audio engine.",
+    ),
+    (
+        "voice.settings.video_native",
+        "Your camera can't be used in calls with the native audio engine.",
+    ),
     // ── e2ee ──
     ("e2ee.title", "Encryption"),
     (

@@ -191,6 +191,37 @@ pub fn desktop_call(cmd: &'static str, f: impl FnOnce(serde_json::Value) + 'stat
     let _ = (cmd, f);
 }
 
+/// Call a desktop-shell command with arguments; `done` gets the result
+/// (outside the desktop app: an error). Calls are sent in the order they
+/// are made.
+pub fn desktop_invoke(
+    cmd: &'static str,
+    args: serde_json::Value,
+    done: impl FnOnce(Result<serde_json::Value, String>) + 'static,
+) {
+    #[cfg(target_arch = "wasm32")]
+    if is_desktop() {
+        wasm_bindgen_futures::spawn_local(async move {
+            let res = miackalvin_client_core::tauri::invoke(cmd, &args)
+                .await
+                .map_err(|e| e.to_string());
+            done(res);
+        });
+        return;
+    }
+    let _ = (cmd, args);
+    done(Err("not running in the desktop app".into()));
+}
+
+/// Does this browser / webview implement WebRTC (`RTCPeerConnection`)?
+/// Some WebKitGTK builds don't (see `logic::voice_engine`).
+pub fn has_webrtc() -> bool {
+    window().is_some_and(|w| {
+        js_sys::Reflect::get(&w, &wasm_bindgen::JsValue::from_str("RTCPeerConnection"))
+            .is_ok_and(|v| v.is_function())
+    })
+}
+
 /// Subscribe to a desktop-shell event for the page lifetime.
 pub fn on_desktop_event(event: &str, f: impl FnMut(serde_json::Value) + 'static) {
     #[cfg(target_arch = "wasm32")]

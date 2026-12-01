@@ -113,9 +113,9 @@ pub fn VoicePanel() -> impl IntoView {
                         <button
                             class=move || if ctx.voice.camera_on.get() { "vp-action on" } else { "vp-action" }
                             aria-pressed=move || if ctx.voice.camera_on.get() { "true" } else { "false" }
-                            disabled=move || !b.can_stream.get() && !ctx.voice.camera_on.get()
-                            data-tooltip=move || if ctx.voice.camera_on.get() { t!("voice.camera.off") } else { t!("voice.camera.on") }
-                            aria-label=move || if ctx.voice.camera_on.get() { t!("voice.camera.off") } else { t!("voice.camera.on") }
+                            disabled=move || !ctx.voice.caps.get().video || (!b.can_stream.get() && !ctx.voice.camera_on.get())
+                            data-tooltip=move || if !ctx.voice.caps.get().video { t!("voice.native.no_video") } else if ctx.voice.camera_on.get() { t!("voice.camera.off") } else { t!("voice.camera.on") }
+                            aria-label=move || if !ctx.voice.caps.get().video { t!("voice.native.no_video") } else if ctx.voice.camera_on.get() { t!("voice.camera.off") } else { t!("voice.camera.on") }
                             on:click=move |_| ctx.voice.toggle_camera(&ctx)
                         >
                             <Icon name=IconName::Video class="icon-sm"/>
@@ -123,9 +123,9 @@ pub fn VoicePanel() -> impl IntoView {
                         <button
                             class=move || if ctx.voice.screen_on.get() { "vp-action on" } else { "vp-action" }
                             aria-pressed=move || if ctx.voice.screen_on.get() { "true" } else { "false" }
-                            disabled=move || !b.can_stream.get() && !ctx.voice.screen_on.get()
-                            data-tooltip=move || if ctx.voice.screen_on.get() { t!("voice.screen.stop") } else { t!("voice.screen.start") }
-                            aria-label=move || if ctx.voice.screen_on.get() { t!("voice.screen.stop") } else { t!("voice.screen.start") }
+                            disabled=move || !ctx.voice.caps.get().screen_share || (!b.can_stream.get() && !ctx.voice.screen_on.get())
+                            data-tooltip=move || if !ctx.voice.caps.get().screen_share { t!("voice.native.no_screen") } else if ctx.voice.screen_on.get() { t!("voice.screen.stop") } else { t!("voice.screen.start") }
+                            aria-label=move || if !ctx.voice.caps.get().screen_share { t!("voice.native.no_screen") } else if ctx.voice.screen_on.get() { t!("voice.screen.stop") } else { t!("voice.screen.start") }
                             on:click=move |_| {
                                 if ctx.voice.screen_on.get_untracked() || ctx.voice.pending.get_untracked() == Some(TrackKind::ScreenVideo) {
                                     ctx.voice.stop_screen(&ctx);
