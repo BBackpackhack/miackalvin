@@ -741,30 +741,12 @@ async fn list_messages(
     ))
 }
 
-/// Extract `<@uuid>`, `<@&uuid>` and `@everyone`/`@here` from content.
+/// Extract `<@uuid>`, `<@&uuid>` and `@everyone`/`@here` from content (via
+/// the markdown AST).
 pub fn parse_mentions(content: &str) -> (Vec<UserId>, Vec<RoleId>, bool) {
-    let mut users = vec![];
-    let mut roles = vec![];
-    let mut rest = content;
-    while let Some(i) = rest.find("<@") {
-        rest = &rest[i + 2..];
-        let is_role = rest.starts_with('&');
-        let body = if is_role { &rest[1..] } else { rest };
-        if let Some(end) = body.find('>')
-            && let Ok(u) = body[..end].parse::<uuid::Uuid>()
-        {
-            if is_role {
-                roles.push(RoleId(u))
-            } else {
-                users.push(UserId(u))
-            }
-        }
-    }
-    users.sort();
-    users.dedup();
-    roles.sort();
-    roles.dedup();
-    let everyone = content.contains("@everyone") || content.contains("@here");
+    // Parsed as markdown so mentions inside code or escaped ones don't ping.
+    let doc = miackalvin_markdown::parse(content, &miackalvin_markdown::Options::default());
+    let (users, roles, _channels, everyone) = doc.mentions();
     (users, roles, everyone)
 }
 
@@ -1582,4 +1564,25 @@ async fn unpin_message(
             .await;
     }
     Ok(no_content())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mentions_from_markdown() {
+        let u = UserId::new();
+        let r = RoleId::new();
+        let (users, roles, everyone) =
+            parse_mentions(&format!("hi <@{u}> **<@&{r}>** <@{u}> and @here"));
+        assert_eq!(users, vec![u]);
+        assert_eq!(roles, vec![r]);
+        assert!(everyone);
+        // Code spans, code blocks and escapes never ping.
+        let (users, roles, everyone) =
+            parse_mentions(&format!("`<@{u}>` \\@everyone\n```\n<@&{r}> @here\n```"));
+        assert!(users.is_empty() && roles.is_empty() && !everyone);
+        assert!(!parse_mentions("mail me@here.com").2);
+    }
 }

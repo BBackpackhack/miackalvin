@@ -3850,6 +3850,13 @@ dependencies = [
 [[package]]
 name = "miackalvin-markdown"
 version = "0.1.0"
+dependencies = [
+ "emojis",
+ "miackalvin-proto",
+ "proptest",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "miackalvin-proto"
@@ -3888,6 +3895,7 @@ dependencies = [
  "hmac 0.12.1",
  "image",
  "infer",
+ "miackalvin-markdown",
  "miackalvin-proto",
  "miackalvin-sfu",
  "miackalvin-voice-api",
@@ -3947,6 +3955,7 @@ dependencies = [
  "js-sys",
  "leptos",
  "miackalvin-client-core",
+ "miackalvin-markdown",
  "miackalvin-proto",
  "miackalvin-voice-api",
  "miackalvin-voice-web",

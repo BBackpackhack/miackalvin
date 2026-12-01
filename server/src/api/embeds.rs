@@ -14,7 +14,6 @@ use dashmap::DashMap;
 use miackalvin_proto::gateway::Event;
 use miackalvin_proto::models::*;
 use miackalvin_proto::*;
-use regex::Regex;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
@@ -77,49 +76,14 @@ pub fn spawn(state: AppState) {
 
 // ─── link extraction ──────────────────────────────────────────────────────
 
-static URL_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r#"(?i)\bhttps?://[^\s<>"'`]+"#).ok());
-static CODE_BLOCK_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?s)```.*?```|`[^`\n]*`").ok());
-
-fn trim_url(mut s: &str) -> &str {
-    loop {
-        let Some(last) = s.chars().last() else {
-            return s;
-        };
-        let strip = match last {
-            '.' | ',' | ';' | ':' | '!' | '?' | '*' | '_' | '~' | '\'' | '"' => true,
-            ')' => s.matches('(').count() < s.matches(')').count(),
-            ']' => s.matches('[').count() < s.matches(']').count(),
-            _ => false,
-        };
-        if !strip {
-            return s;
-        }
-        s = &s[..s.len() - last.len_utf8()];
-    }
-}
-
-/// Up to five distinct http(s) URLs worth previewing.
+/// Up to five distinct http(s) URLs worth previewing: bare and masked links
+/// from the markdown AST (so links in code, escaped text and `<url>`
+/// embed-suppressed links are skipped), normalised by `url::Url`.
 pub fn extract_urls(content: &str) -> Vec<String> {
-    let (Some(url_re), Some(code_re)) = (URL_RE.as_ref(), CODE_BLOCK_RE.as_ref()) else {
-        return vec![];
-    };
-    // Blank out code so its contents are never unfurled (lengths preserved).
-    let cleaned = code_re.replace_all(content, |c: &regex::Captures| " ".repeat(c[0].len()));
-    let bytes = cleaned.as_bytes();
+    let doc = miackalvin_markdown::parse(content, &miackalvin_markdown::Options::default());
     let mut out: Vec<String> = vec![];
-    for m in url_re.find_iter(&cleaned) {
-        let raw = trim_url(m.as_str());
-        let end = m.start() + raw.len();
-        let suppressed = m.start() > 0
-            && bytes.get(m.start() - 1) == Some(&b'<')
-            && bytes.get(end) == Some(&b'>');
-        let raw = raw.trim_end_matches('>');
-        if suppressed {
-            continue;
-        }
-        let Ok(u) = url::Url::parse(raw) else {
+    for raw in doc.urls() {
+        let Ok(u) = url::Url::parse(&raw) else {
             continue;
         };
         if !matches!(u.scheme(), "http" | "https") || u.host_str().is_none() {

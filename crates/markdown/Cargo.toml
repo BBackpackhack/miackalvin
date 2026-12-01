@@ -1,5 +1,6 @@
 [package]
 name = "miackalvin-markdown"
+description = "Discord-flavoured markdown to a typed, HTML-free AST"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,3 +9,15 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+miackalvin-proto.workspace = true
+# Unicode emoji lookup (literal detection and `:shortcode:`).
+emojis = "0.9"
+serde = { workspace = true, optional = true }
+
+[features]
+default = []
+serde = ["dep:serde"]
+
+[dev-dependencies]
+proptest = "1"
+serde_json.workspace = true

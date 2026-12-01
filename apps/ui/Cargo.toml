@@ -18,6 +18,7 @@ path = "src/main.rs"
 [dependencies]
 miackalvin-proto.workspace = true
 miackalvin-client-core.workspace = true
+miackalvin-markdown.workspace = true
 miackalvin-voice-api.workspace = true
 miackalvin-voice-web.workspace = true
 leptos = { version = "0.8", features = ["csr"] }

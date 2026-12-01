@@ -1,0 +1,32 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 781e6c5be974556e51873d12760d965a27d6bceb7c90390ce557c3ae1057a424 # shrinks to lang = "html", code = "￼"
+cc 88fdcce19364160c06dcd9daea8fd0dcd007b51c43d6202e41dd4df98f5c4a53 # shrinks to s = "___```rust\n___ "
+cc 6594e7231de25c6a03725fdc28ec9ea123c2506bc3b2256a98d2944e6c0ba54b # shrinks to s = "https://x.y/\\("
+cc e16d9d37f3cc170463eabd72b70fb88923a207d7bacb59268de1b1bca151438c # shrinks to s = "~a _https://x.y/*#___~"
+cc 9f1c5c333677c75cbd8cfb5c3cd501774a7456720a8f86c18c347e326608b4c0 # shrinks to s = "_\u{20e3}_~"
+cc a55646b2b4ac5df1cf876af6bd6c4fe5ca9bd19d2bbec887e359cb73b341922e # shrinks to s = "*\u{fe0f}_```rust\n_*** "
+cc 6a8b0a2b33d309ece6327a2cc02cccbf740c5b2381ceebf924f5444218349c23 # shrinks to s = "___a__```rust\n_ "
+cc d9d160f76d776df090f5273c17a2fa8adff1e9864a7a1301552ea35c9005b665 # shrinks to s = "_**http://a.b*\\****a_"
+cc c0c0beb9b95f3c8824ab5c2053569be8302aae535794d500d1c1b720581d0c8a # shrinks to s = "***\u{20e3}* **a"
+cc 5e91460f433f04fb95dc3ac0b951a1dd3742df1f032ad24b7f7808a5c7b8637a # shrinks to s = "*\u{20e3}"
+cc 00c42b0cc41414caa123319f5b6d682e3fab9dd721d6508d6214ab715ae68afc # shrinks to s = "*** ~ _# _***"
+cc b0207a0b4e6629b24f0a8a3806653f5168caad8bc6daa2a405cd65be25b0df6f # shrinks to s = "_\\Aa`*`_ "
+cc e18645f2b0bea09b54b1e22ab58902eba5412fc43f9398c2cf8d74c926893949 # shrinks to s = "_``1. \\**``_"
+cc 0c0f230ab104ca9302b53f12ec1209434a1826babc4c9a99f93d5632f5df32a9 # shrinks to s = "***\u{20e3}_  ___***_"
+cc 4f5d6b518991fc48f80902cd23a929a9caf00ef275bd16e82e5df108cb421234 # shrinks to s = "_``* ____``_~"
+cc bc5009dcd9d00dc10d7fe21250dc7b1d344947b95f234ac31f2ff7fc3a1dc052 # shrinks to s = "**[*_```rust\n_ "
+cc b41f2db78ef6bbb7c773c5361ece51288f2958f1aec9f7095be0026f2fa69b14 # shrinks to s = "*𑯰*_\u{2000}_ "
+cc 567674dad00aca1349510f508f5977dafbc63f0c605428e6b1360269543c256a # shrinks to s = "https://x.y/*\\-# _*_"
+cc 7e3f150bde5d36597f88977b8f17f173540760949a558875d6cfb82865986384 # shrinks to s = "_!_*!*ૹ"
+cc 88c7f0ec2e5dac7323f35e472c239c33ed4b17de5ee8fc525bba5b3fd100a653 # shrinks to s = "_`* \\___ `___"
+cc 8a231da46a52d0ed9a948cf9492fffe842c5b94083201971c153c98fa239f117 # shrinks to s = "___***# **___ "
+cc 6aadbfd5704e74ce7ac595198ca9bbe253672cd74f11ff816eb89c1881f85c79 # shrinks to s = "👍🏽\u{200d}:smile:"
+cc a7f2aac28aed87ce3b1ba870fc1a614d88b094b102f6dab88702ce800791ed3f # shrinks to s = "__a__:a:"
+cc 988052bb23a26f6dcadfe3481f7d55b0fe57b9fa91a4474b76ad0425fdd8d7b8 # shrinks to s = "** _ _*_[***a"
+cc b98776812dddd4c358a23fbdb133161ee99bd142c3338cf70a3c519b4254a028 # shrinks to s = "~~_[___*_# _* "
+cc 034ef6fc2310570737e0ad92aacc2777f0e4664cdfd1e0ce171d0793fdc0527f # shrinks to s = "_https://x.y/*```rust\n_:a:"

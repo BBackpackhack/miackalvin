@@ -283,7 +283,8 @@ fn UserMessage(
                 }}
                 {(!msg.attachments.is_empty() && msg.encrypted.is_none()).then(|| view! { <Attachments items=msg.attachments.clone()/> })}
                 {(!e2ee_files.is_empty()).then(|| view! { <crate::screens::e2ee::E2eeAttachments items=e2ee_files.clone()/> })}
-                {msg.embeds.iter().cloned().map(|e| view! { <EmbedView embed=e/> }).collect_view()}
+                // Embeds stay hidden while the author suppresses them.
+                {(!msg.flags.contains(MessageFlags::SUPPRESS_EMBEDS)).then(|| msg.embeds.iter().cloned().map(|e| view! { <EmbedView embed=e/> }).collect_view())}
                 {msg.stickers.iter().map(|s| {
                     let src = media(&s.key);
                     view! { <img class="sticker" src=src alt=s.name.clone() title=s.name.clone()/> }
@@ -431,9 +432,10 @@ fn EmbedView(embed: Embed) -> impl IntoView {
     let link = embed
         .url
         .clone()
-        .filter(|u| crate::render::tokens::safe_url(u).is_some());
+        .filter(|u| crate::render::safe_url(u).is_some());
     let image = embed.image.as_ref().and_then(|i| media(&i.key));
     let thumb = embed.thumbnail.as_ref().and_then(|i| media(&i.key));
+    let rich = embed.kind == EmbedKind::Rich;
     view! {
         <div class="embed" style=color>
             {embed.site_name.clone().map(|s| view! { <div class="embed-site">{s}</div> })}
@@ -455,13 +457,14 @@ fn EmbedView(embed: Embed) -> impl IntoView {
                 }
                 None => view! { <div class="embed-title">{t}</div> }.into_any(),
             })}
-            {embed.description.clone().map(|d| view! { <div class="embed-desc">{d}</div> })}
+            // Rich (bot/webhook) embeds carry markdown; unfurled page text is plain.
+            {embed.description.clone().map(|d| view! { <div class="embed-desc">{if rich { crate::render::render_markdown(&d) } else { d.into_any() }}</div> })}
             {(!embed.fields.is_empty()).then(|| view! {
                 <div class="embed-fields">
                     {embed.fields.iter().map(|f| view! {
                         <div style=if f.inline { "" } else { "grid-column:1/-1" }>
                             <div class="embed-field-name">{f.name.clone()}</div>
-                            <div class="embed-field-value">{f.value.clone()}</div>
+                            <div class="embed-field-value">{crate::render::render_markdown(&f.value)}</div>
                         </div>
                     }).collect_view()}
                 </div>

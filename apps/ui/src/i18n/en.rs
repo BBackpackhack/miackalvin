@@ -406,6 +406,10 @@ pub const EN: super::Table = &[
     ("common.done", "Done"),
     ("common.copy", "Copy"),
     ("common.copied", "Copied to clipboard"),
+    // markdown rendering
+    ("md.copy_code", "Copy code"),
+    ("md.spoiler", "Spoiler, click to reveal"),
+    ("md.code_copied", "Code copied"),
     ("common.loading", "Loading…"),
     ("common.error", "Something went wrong"),
     ("common.retry", "Try again"),
