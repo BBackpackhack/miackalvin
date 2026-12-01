@@ -31,6 +31,10 @@ use tokio::sync::mpsc;
 const TICK: Duration = Duration::from_millis(50);
 /// Minimum spacing of keyframe requests per source layer.
 const KEYFRAME_THROTTLE: Duration = Duration::from_millis(500);
+/// Remote ICE candidates accepted per media session. We are ICE-lite and
+/// never send checks to them, so a few suffice; the cap bounds the state a
+/// client can make str0m keep.
+pub(crate) const MAX_REMOTE_CANDIDATES: usize = 32;
 
 type Key = u64;
 type TrackId = u64;
@@ -133,6 +137,8 @@ struct Part {
     last_track_map: Option<Vec<TrackInfo>>,
     frames_received: u64,
     frames_published: u64,
+    /// Remote candidates added to the current `rtc`.
+    remote_candidates: usize,
 }
 
 impl Part {
@@ -157,6 +163,7 @@ impl Part {
             last_track_map: None,
             frames_received: 0,
             frames_published: 0,
+            remote_candidates: 0,
         }
     }
 
@@ -513,6 +520,7 @@ impl Engine {
             old.disconnect();
         }
         p.rtc = Some(rtc);
+        p.remote_candidates = 0;
         p.remote_fingerprint = fingerprint;
         p.timeout = None;
         p.media_started = now;
@@ -639,10 +647,17 @@ impl Engine {
         }
         let cand =
             Candidate::from_sdp_string(c).map_err(|e| SfuError::InvalidCandidate(e.to_string()))?;
-        let Some(rtc) = self.parts.get_mut(&key).and_then(|p| p.rtc.as_mut()) else {
+        let Some(part) = self.parts.get_mut(&key) else {
+            return Ok(());
+        };
+        let Some(rtc) = part.rtc.as_mut() else {
             // ICE-lite: remote candidates are optional (peer-reflexive discovery).
             return Ok(());
         };
+        if part.remote_candidates >= MAX_REMOTE_CANDIDATES {
+            return Err(SfuError::InvalidCandidate("too many candidates".into()));
+        }
+        part.remote_candidates += 1;
         rtc.add_remote_candidate(cand);
         self.drain(key);
         Ok(())

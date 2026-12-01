@@ -541,3 +541,32 @@ async fn connect_timeout_and_room_bookkeeping() {
     assert!(timed_out.contains(&p2) && timed_out.contains(&q));
     assert_eq!(sfu.stats().await.unwrap().participants, 0);
 }
+
+/// Audit 2026-12 (SFU-01): a client can't make the SFU hold unbounded remote
+/// ICE candidates.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_candidates_are_capped_per_session() {
+    let room = ChannelId::new();
+    let mut w = World::new();
+    let a = w.add(room, false).await;
+    w.pump_until("connected", |w| w.clients[a].seen.connected)
+        .await;
+    let id = w.clients[a].id.clone();
+    let mut accepted = 0;
+    let mut rejected = 0;
+    for port in 0..100u16 {
+        let c = format!(
+            "candidate:{port} 1 udp 2130706431 127.0.0.1 {} typ host",
+            20_000 + port
+        );
+        match w.sfu.handle_candidate(id.clone(), c).await {
+            Ok(()) => accepted += 1,
+            Err(_) => rejected += 1,
+        }
+    }
+    assert!(accepted <= 32, "accepted {accepted}");
+    assert!(rejected >= 68, "rejected {rejected}");
+    // The session itself is unaffected.
+    w.pump_until("still connected", |w| w.clients[a].seen.connected)
+        .await;
+}
