@@ -128,7 +128,7 @@ fn blocks_plain(blocks: &[Block], out: &mut String, indent: &str) {
     }
 }
 
-fn inline_plain(nodes: &[Inline], out: &mut String) {
+pub(crate) fn inline_plain(nodes: &[Inline], out: &mut String) {
     for n in nodes {
         match n {
             Inline::Text(t) | Inline::Code(t) | Inline::UnicodeEmoji(t) => out.push_str(t),

@@ -482,6 +482,16 @@ impl<'a> P<'a> {
             return None;
         }
         let label = self.sub(i + 1, close, self.ctx.label());
+        let mut shown = String::new();
+        crate::walk::inline_plain(&label, &mut shown);
+        if label_misleads(&shown, url) {
+            // `[paypal.com](https://evil.example)`: show where it really goes.
+            self.push(Inline::AutoLink {
+                url: url.to_string(),
+                suppress_embed: false,
+            });
+            return Some(j + 1 - i);
+        }
         self.push(Inline::Link {
             url: url.to_string(),
             label,
@@ -646,6 +656,93 @@ pub fn link_scheme_ok(url: &str, mailto: bool) -> bool {
         return false;
     };
     !rest.is_empty()
+}
+
+/// Does a masked link's visible label name a different site than its target?
+/// Any word of the label that looks like a URL, a domain or an e-mail address
+/// must have the target's host (ignoring `www.` and case); otherwise the link
+/// is shown as its bare URL instead.
+pub(crate) fn label_misleads(label: &str, url: &str) -> bool {
+    let target = url_host(url);
+    label
+        .split(|c: char| c.is_whitespace())
+        .filter_map(shown_host)
+        .any(|shown| target.as_deref() != Some(shown.as_str()))
+}
+
+/// Host of an `http(s)` / `mailto` URL, lowercased, without `www.`.
+fn url_host(url: &str) -> Option<String> {
+    let lower = url.to_lowercase();
+    let host = if let Some(rest) = lower.strip_prefix("mailto:") {
+        let addr = rest.split(['?', '#']).next()?;
+        addr.rsplit_once('@')?.1.to_string()
+    } else {
+        let rest = lower.split_once("://")?.1;
+        let authority = rest.split(['/', '?', '#', '\\']).next()?;
+        let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+        strip_port(host_port).to_string()
+    };
+    Some(normalise_host(&host))
+}
+
+fn strip_port(host: &str) -> &str {
+    if host.starts_with('[') {
+        return host.split_inclusive(']').next().unwrap_or(host);
+    }
+    match host.rsplit_once(':') {
+        Some((h, port)) if port.bytes().all(|b| b.is_ascii_digit()) => h,
+        _ => host,
+    }
+}
+
+fn normalise_host(host: &str) -> String {
+    let h = host.trim_end_matches('.');
+    h.strip_prefix("www.").unwrap_or(h).to_string()
+}
+
+/// The host a label word presents itself as, if it looks like a link target.
+fn shown_host(word: &str) -> Option<String> {
+    let w = word
+        .trim_matches(|c: char| {
+            matches!(
+                c,
+                '(' | ')' | '<' | '>' | '"' | '\'' | ',' | ';' | '!' | '?' | '[' | ']'
+            )
+        })
+        .trim_end_matches(['.', ':']);
+    if w.is_empty() {
+        return None;
+    }
+    // IDNA treats these as dots too (`paypal。com`).
+    let lower: String = w
+        .to_lowercase()
+        .chars()
+        .map(|c| {
+            if matches!(c, '。' | '．' | '｡') {
+                '.'
+            } else {
+                c
+            }
+        })
+        .collect();
+    if lower.contains("://") || lower.starts_with("mailto:") {
+        // Any scheme at all claims a destination.
+        return Some(url_host(&lower).unwrap_or_default());
+    }
+    // `user@example.com` or `example.com/path`
+    let rest = lower.rsplit_once('@').map_or(lower.as_str(), |(_, d)| d);
+    let host = strip_port(rest.split(['/', '?', '#']).next().unwrap_or(rest));
+    let host = host.trim_end_matches('.');
+    let labels: Vec<&str> = host.split('.').collect();
+    let tld = labels.last()?;
+    // Unicode letters count: `pаypal.com` with a Cyrillic `а` is still a domain.
+    let domain_like = labels.len() >= 2
+        && labels
+            .iter()
+            .all(|l| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || c == '-'))
+        && (2..=24).contains(&tld.chars().count())
+        && tld.chars().all(char::is_alphabetic);
+    domain_like.then(|| normalise_host(host))
 }
 
 /// Length of `url` after dropping trailing sentence punctuation, markdown

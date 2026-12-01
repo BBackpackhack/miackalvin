@@ -336,10 +336,18 @@ fn links() {
     assert_eq!(i("[](x)"), vec![t("[](x)")]);
     // Labels don't autolink or nest links.
     assert_eq!(
-        i("[https://a.b](https://c.d)"),
+        i("[see https://c.d/x](https://c.d/y)"),
         vec![Link {
+            url: "https://c.d/y".into(),
+            label: vec![t("see https://c.d/x")]
+        }]
+    );
+    // A label naming another site is not believed: the real URL is shown.
+    assert_eq!(
+        i("[https://a.b](https://c.d)"),
+        vec![AutoLink {
             url: "https://c.d".into(),
-            label: vec![t("https://a.b")]
+            suppress_embed: false
         }]
     );
     let opts = Options {
@@ -588,4 +596,48 @@ fn serde_json_shape() {
     let d = parse("**a**", &Options::default());
     let v = serde_json::to_string(&d).unwrap();
     assert!(v.contains("bold"));
+}
+
+/// Audit 2026-12 (MD-01): masked links whose label names another site.
+#[test]
+fn masked_link_labels_cannot_impersonate_another_site() {
+    use crate::inline::label_misleads;
+    let mis = |label: &str, url: &str| label_misleads(label, url);
+    // Different site: misleading.
+    assert!(mis("paypal.com", "https://evil.example/login"));
+    assert!(mis("https://paypal.com", "https://evil.example"));
+    assert!(mis("Log in at paypal.com now", "https://evil.example"));
+    assert!(mis(
+        "https://paypal.com@evil.example",
+        "https://other.example"
+    ));
+    assert!(mis("paypal.com", "https://paypal.com.evil.example"));
+    assert!(mis("p\u{430}ypal.com", "https://paypal.com")); // Cyrillic а
+    assert!(mis("paypal\u{3002}com", "https://evil.example"));
+    assert!(mis("ftp://files.example", "https://evil.example"));
+    assert!(mis("support@bank.example", "mailto:x@evil.example"));
+    // Same site (case, www., port, userinfo, path) or no site at all: fine.
+    assert!(!mis("PayPal.com", "https://www.paypal.com/signin"));
+    assert!(!mis("www.example.com/docs", "https://example.com:443/x"));
+    assert!(!mis("https://user@example.com", "https://example.com/"));
+    assert!(!mis("click here", "https://evil.example"));
+    assert!(!mis("v1.2 notes", "https://example.com"));
+    assert!(!mis("a@b.example", "mailto:a@b.example"));
+    assert!(!mis("docs", "https://docs.example"));
+
+    // In a parsed message the misleading label is dropped, the URL shown.
+    assert_eq!(
+        i("[paypal.com](https://evil.example/login)"),
+        vec![AutoLink {
+            url: "https://evil.example/login".into(),
+            suppress_embed: false
+        }]
+    );
+    assert_eq!(
+        i("[**PayPal**](https://paypal.com)"),
+        vec![Link {
+            url: "https://paypal.com".into(),
+            label: vec![Bold(vec![t("PayPal")])]
+        }]
+    );
 }
