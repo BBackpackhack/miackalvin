@@ -208,6 +208,11 @@ pub enum SkipReason {
     LostCreationRace,
     /// Envelope kind / proposal type we don't handle (e.g. `GroupInfo`).
     Unsupported,
+    /// A welcome for a group we are an active, established member of. A
+    /// welcome never legitimately replaces a live group (the server could
+    /// otherwise swap a conversation for a group of its choosing); if we were
+    /// in fact removed, process the group's handshakes first and retry.
+    AlreadyMember,
 }
 
 /// Outcome of [`E2eeClient::process_envelope`].
@@ -979,6 +984,15 @@ impl E2eeClient {
     }
 
     fn process_welcome(&mut self, channel_id: ChannelId, env: &MlsEnvelope) -> Result<Processed> {
+        // Checked before the welcome is opened, so no key package is consumed.
+        let established = self.meta.get(&channel_id).is_some_and(|m| m.established);
+        if established && self.is_member(channel_id) {
+            return Ok(Processed::Skipped {
+                channel_id,
+                seq: env.seq,
+                reason: SkipReason::AlreadyMember,
+            });
+        }
         let (commit_seq, mls_bytes) = unframe_welcome(env.payload.as_slice());
         let msg = MlsMessageIn::tls_deserialize_exact(mls_bytes)?;
         let MlsMessageBodyIn::Welcome(welcome) = msg.extract() else {

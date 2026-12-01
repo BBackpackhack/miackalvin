@@ -99,8 +99,12 @@ impl HistoryCache {
         self.entries.len()
     }
 
-    pub fn lookup(&self, id: MessageId, digest: &str) -> Lookup<'_> {
+    /// Entries only answer for the channel they were cached in: message ids
+    /// and channels come from the server, which must not be able to show a
+    /// plaintext from one conversation in another.
+    pub fn lookup(&self, id: MessageId, channel: ChannelId, digest: &str) -> Lookup<'_> {
         match self.entries.get(&id) {
+            Some(e) if e.channel != channel => Lookup::Miss,
             Some(e) if e.digest.as_deref() == Some(digest) => Lookup::Hit(&e.body),
             Some(e) if e.digest.is_none() => Lookup::Restored(&e.body),
             _ => Lookup::Miss,
@@ -226,15 +230,17 @@ mod tests {
         let d2 = digest(&payload(b"two"));
         assert_ne!(d1, d2);
         c.remember_pending(d1.clone(), ch, body("hello"));
-        assert!(matches!(c.lookup(id, &d1), Lookup::Miss));
+        assert!(matches!(c.lookup(id, ch, &d1), Lookup::Miss));
         assert_eq!(c.confirm_pending(id, &d1).unwrap().content, "hello");
-        assert!(matches!(c.lookup(id, &d1), Lookup::Hit(b) if b.content == "hello"));
+        assert!(matches!(c.lookup(id, ch, &d1), Lookup::Hit(b) if b.content == "hello"));
         // an edit (different ciphertext) is not answered from the cache
-        assert!(matches!(c.lookup(id, &d2), Lookup::Miss));
+        assert!(matches!(c.lookup(id, ch, &d2), Lookup::Miss));
+        // the same id + ciphertext presented in another channel is not answered
+        assert!(matches!(c.lookup(id, ChannelId::new(), &d1), Lookup::Miss));
 
         let restored = c.to_bytes();
         let c2 = HistoryCache::from_bytes(&restored);
-        assert!(matches!(c2.lookup(id, &d1), Lookup::Hit(_)));
+        assert!(matches!(c2.lookup(id, ch, &d1), Lookup::Hit(_)));
     }
 
     #[test]
@@ -252,7 +258,7 @@ mod tests {
         let mut fresh = HistoryCache::default();
         assert_eq!(fresh.merge_history(&c.history(usize::MAX)), 10);
         assert!(matches!(
-            fresh.lookup(ids[0], "whatever"),
+            fresh.lookup(ids[0], ch, "whatever"),
             Lookup::Restored(_)
         ));
         assert_eq!(fresh.merge_history(&c.history(usize::MAX)), 0);

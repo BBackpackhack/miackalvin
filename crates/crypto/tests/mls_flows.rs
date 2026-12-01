@@ -666,10 +666,11 @@ fn reprocessing_is_idempotent_and_ordering_is_enforced() {
     assert_eq!(j.resume_after_seq, resp.seq);
     assert_eq!(j.inviter.device_id, alice.device());
     assert_eq!(j.members.len(), 3);
+    // Re-delivered while we are in the group: refused before it is opened.
     assert!(matches!(
         carol.client.process_envelope(&envs[0]).unwrap(),
         Processed::Skipped {
-            reason: SkipReason::NoMatchingKeyPackage,
+            reason: SkipReason::AlreadyMember,
             ..
         }
     ));
@@ -749,4 +750,61 @@ fn api_misuse_errors() {
         RejectOutcome::RetryAfterSync
     );
     assert!(alice.client.encrypt(ch, &body("unblocked")).is_ok());
+}
+
+/// Audit 2026-12 (E2EE-03): a malicious server holds everyone's key packages,
+/// so it can build its own group under a channel's id and send a member a
+/// welcome for it. That welcome must not replace a group the member is in.
+#[test]
+fn forged_welcome_cannot_replace_an_active_group() {
+    let (mut relay, ch, mut alice, mut bob) = dm();
+    let before = member_set(&bob, ch);
+    let epoch = bob.client.epoch(ch).unwrap();
+
+    // "Mallory" is a device the server made up, even claiming Alice's user id.
+    let mut mallory = Dev::new(alice.user());
+    mallory.client.create_group(ch).unwrap();
+    let claimed = relay.claim(&[bob.user()], mallory.device());
+    assert_eq!(claimed.len(), 1, "bob has spare key packages");
+    mallory.client.add_members(ch, &claimed).unwrap();
+    let welcome = mallory
+        .client
+        .on_commit_accepted(ch, 1_000)
+        .unwrap()
+        .welcome
+        .expect("welcome for bob");
+    let env = miackalvin_proto::models::MlsEnvelope {
+        seq: 1_001,
+        group_id: Bytes(ch.0.as_bytes().to_vec()),
+        sender_device: mallory.device(),
+        kind: welcome.kind,
+        payload: welcome.payload.clone(),
+        created_at: chrono::Utc::now(),
+    };
+    match bob.client.process_envelope(&env).unwrap() {
+        Processed::Skipped {
+            reason: SkipReason::AlreadyMember,
+            ..
+        } => {}
+        other => panic!("forged welcome accepted: {other:?}"),
+    }
+    assert_eq!(member_set(&bob, ch), before);
+    assert_eq!(bob.client.epoch(ch).unwrap(), epoch);
+    // The real conversation still works in both directions.
+    let p = alice.client.encrypt(ch, &body("still us")).unwrap();
+    assert_eq!(bob.client.decrypt(&p).unwrap().body.content, "still us");
+    let p = bob.client.encrypt(ch, &body("yes")).unwrap();
+    assert_eq!(alice.client.decrypt(&p).unwrap().body.content, "yes");
+
+    // Once Bob has actually been removed, a welcome (re-add) is accepted again.
+    let removed = alice.client.remove_user(ch, bob.user()).unwrap();
+    alice
+        .commit(&mut relay, ch, removed)
+        .expect("remove accepted");
+    bob.sync(&relay, ch);
+    assert!(!bob.client.is_member(ch));
+    match bob.client.process_envelope(&env).unwrap() {
+        Processed::Joined(j) => assert_eq!(j.channel_id, ch),
+        other => panic!("welcome after removal not accepted: {other:?}"),
+    }
 }

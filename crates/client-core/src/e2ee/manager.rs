@@ -36,7 +36,7 @@ use super::storage::CryptoStore;
 use super::trust::{LocalData, eligible, signature_state};
 use super::{
     BackupKindView, BackupView, ChannelE2ee, DeviceSignature, DeviceTrust, E2ee, E2eeContext,
-    E2eeStatus, E2eeView, GroupState, OwnDeviceView, UserTrust,
+    E2eeStatus, E2eeView, GroupState, OwnDeviceView, UserTrust, Verification,
 };
 use crate::error::{ClientError, Result};
 use crate::http::{Http, ProgressFn, UploadData, UploadFile};
@@ -152,6 +152,10 @@ struct State {
     /// `(retry not before, attempts)`. Claims are per *user*, so retrying
     /// blindly would burn the key packages of that user's other devices.
     kp_backoff: HashMap<DeviceId, (f64, u32)>,
+    /// user → their master key as used in the last safety number we showed.
+    /// [`E2eeManager::set_verified`] pins exactly this key, never whatever
+    /// the server returns at the moment the user clicks "verified".
+    compared: HashMap<UserId, Bytes>,
 }
 
 struct Inner {
@@ -701,6 +705,15 @@ impl E2eeManager {
         let Some(device) = keys.devices.iter().find(|d| d.id == own).cloned() else {
             return Ok(false);
         };
+        let local_key = st
+            .client
+            .as_ref()
+            .map(|c| c.identity().public_key().to_vec())
+            .unwrap_or_default();
+        if !own_record_matches(&device, &local_key) {
+            tracing::warn!(device = %own, "server lists a different identity key for this device; not signing it");
+            return Ok(false);
+        }
         let server_master = keys.master.as_ref().map(|m| m.master_key.clone());
         if server_master
             .as_ref()
@@ -855,6 +868,23 @@ impl E2eeManager {
         Ok(p)
     }
 
+    /// Apply a welcome. A welcome for a group we still think we are in is
+    /// refused by the crypto layer (it could be a server-made group); if we
+    /// were in fact removed and re-added, the log says so: catch up, retry.
+    async fn apply_welcome_locked(&self, st: &mut State, env: &MlsEnvelope) -> Result<Processed> {
+        let p = self.apply_locked(st, env).await?;
+        if let Processed::Skipped {
+            channel_id,
+            reason: SkipReason::AlreadyMember,
+            ..
+        } = p
+        {
+            self.sync_locked(st, channel_id).await?;
+            return self.apply_locked(st, env).await;
+        }
+        Ok(p)
+    }
+
     /// Fetch and apply every handshake after our `last_seq`.
     async fn sync_locked(&self, st: &mut State, channel: ChannelId) -> Result<()> {
         let http = self.http()?;
@@ -921,7 +951,7 @@ impl E2eeManager {
             if !st.seen_welcomes.insert((ch, env.seq)) {
                 continue;
             }
-            match self.apply_locked(st, &env).await {
+            match self.apply_welcome_locked(st, &env).await {
                 Ok(Processed::Joined(j)) => {
                     joined.push(j.channel_id);
                     acks.push((ch, env.seq));
@@ -1400,7 +1430,7 @@ impl E2eeManager {
                     {
                         return;
                     }
-                    match self.apply_locked(&mut st, &env).await {
+                    match self.apply_welcome_locked(&mut st, &env).await {
                         Ok(Processed::Joined(_)) => {
                             joined = true;
                             st.group_errors.remove(&channel);
@@ -1561,6 +1591,7 @@ impl E2eeManager {
         if let Err(e) = self.reconcile_locked(&mut st, channel).await {
             tracing::warn!(%e, %channel, "membership update before send failed");
         }
+        self.check_recipients_locked(&mut st, channel).await?;
         let payload = client_of(&mut st)?.encrypt(channel, body).map_err(crypto)?;
         st.cache
             .remember_pending(digest(&payload), channel, body.clone());
@@ -1570,16 +1601,62 @@ impl E2eeManager {
         Ok(payload)
     }
 
+    /// Refuse to encrypt if the group holds a device of a user we verified
+    /// that our policy would never have added: one not cross-signed by the
+    /// verified master key (added by another member, or by a server-made
+    /// welcome), or any device after that user's master key changed.
+    async fn check_recipients_locked(&self, st: &mut State, channel: ChannelId) -> Result<()> {
+        let own = client_of(st)?.device_id();
+        let members = client_of(st)?.members(channel).map_err(crypto)?;
+        let mut blocked: Vec<UserId> = Vec::new();
+        for m in members.iter().filter(|m| m.device_id != own) {
+            if blocked.contains(&m.user_id) || !st.local.verified.contains_key(&m.user_id) {
+                continue;
+            }
+            let mut ok = member_acceptable(&st.local, m, st.keys.get(&m.user_id));
+            if !ok {
+                // Our copy of their keys may be stale (e.g. a device signed a moment ago).
+                self.refresh_keys_locked(st, m.user_id).await?;
+                ok = member_acceptable(&st.local, m, st.keys.get(&m.user_id));
+            }
+            if !ok {
+                blocked.push(m.user_id);
+            }
+        }
+        let Some(first) = blocked.first() else {
+            return Ok(());
+        };
+        let name = self
+            .ctx()
+            .ok()
+            .and_then(|c| {
+                c.store
+                    .read(|s| s.user(*first).map(|u| u.shown_name().to_string()))
+            })
+            .unwrap_or_else(|| "a user you verified".into());
+        Err(e2ee_err(format!(
+            "Not sent: {name} has a device in this conversation that isn't signed by the key you verified, or their key changed. Compare safety numbers with {name} again (or remove the verification) to send."
+        )))
+    }
+
     async fn decrypt_message(&self, message: &Message) -> Result<E2eeMessageBody> {
         let payload = message
             .encrypted
             .as_ref()
             .ok_or_else(|| e2ee_err("message is not encrypted"))?;
         let channel = message.channel_id;
+        // The ciphertext names its MLS group (= channel). The message's
+        // channel comes from the server, which could otherwise replay a
+        // ciphertext from one conversation into another the reader is in.
+        if channel_from_group_id(payload.group_id.as_slice()).ok() != Some(channel) {
+            return Err(e2ee_err(
+                "This message's encrypted content belongs to a different conversation; it was not shown.",
+            ));
+        }
         let dg = digest(payload);
         let author = message.author.shown_name().to_string();
         let mut st = self.inner.state.lock().await;
-        let restored = match st.cache.lookup(message.id, &dg) {
+        let restored = match st.cache.lookup(message.id, channel, &dg) {
             Lookup::Hit(b) => return Ok(b.clone()),
             Lookup::Restored(b) => Some(b.clone()),
             Lookup::Miss => None,
@@ -1630,13 +1707,36 @@ impl E2eeManager {
                         "This message's encrypted content doesn't match the message it was attached to.",
                     ));
                 }
-                if let (Some(k), Some(key)) = (st.keys.get(&d.sender_user), d.sender_identity_key)
-                    && let Some(dev) = k.devices.iter().find(|x| x.id == d.sender_device)
-                    && dev.identity_key.as_slice() != key
-                {
-                    return Err(e2ee_err(
-                        "The sender's device key doesn't match its registered key; the message was not shown.",
-                    ));
+                // The sending device must be registered to the sender with the
+                // key it signed with: any member can add a leaf claiming to be
+                // "(user, some device)", so the credential alone proves little.
+                if let Some(key) = d.sender_identity_key {
+                    let mut check = sender_device_check(&st, &d, &key);
+                    if check != SenderDevice::Registered {
+                        // Maybe our copy of the device list is stale.
+                        if let Err(e) = self.refresh_keys_locked(&mut st, d.sender_user).await {
+                            tracing::warn!(%e, user = %d.sender_user, "refreshing sender devices failed");
+                        }
+                        check = sender_device_check(&st, &d, &key);
+                    }
+                    match check {
+                        SenderDevice::Registered => {}
+                        // Couldn't fetch the list at all: the plaintext's key is
+                        // already spent, so don't throw the message away.
+                        SenderDevice::Unknown => {
+                            tracing::warn!(user = %d.sender_user, "sender device list unavailable")
+                        }
+                        SenderDevice::NotRegistered => {
+                            return Err(e2ee_err(
+                                "This message came from a device that isn't registered to its sender; it was not shown.",
+                            ));
+                        }
+                        SenderDevice::KeyMismatch => {
+                            return Err(e2ee_err(
+                                "The sender's device key doesn't match its registered key; the message was not shown.",
+                            ));
+                        }
+                    }
                 }
                 st.cache
                     .insert(message.id, channel, Some(dg), d.body.clone());
@@ -1977,16 +2077,27 @@ impl E2eeManager {
         let mine = st.keys.get(&me).and_then(|k| k.master.clone());
         let theirs = st.keys.get(&user).and_then(|k| k.master.clone());
         match (mine, theirs) {
-            (Some(a), Some(b)) => SafetyNumber::from_keys(&a, &b).map_err(crypto),
+            (Some(a), Some(b)) => {
+                let sn = SafetyNumber::from_keys(&a, &b).map_err(crypto)?;
+                st.compared.insert(user, b.master_key.clone());
+                Ok(sn)
+            }
             (None, _) => Err(e2ee_err("Your account has no cross-signing key yet.")),
             (_, None) => Err(e2ee_err("This user hasn't set up encryption yet.")),
         }
     }
 
-    /// Mark `user`'s current master key as verified (or forget the verification).
+    /// Mark `user` as verified (or forget the verification).
+    ///
+    /// Verifying pins the master key behind the last
+    /// [`safety_number`](Self::safety_number) shown for `user` — the one the
+    /// user actually compared — and fails if the server now reports another.
     pub async fn set_verified(&self, user: UserId, verified: bool) -> Result<()> {
         let mut st = self.inner.state.lock().await;
         if verified {
+            let compared = st.compared.get(&user).cloned().ok_or_else(|| {
+                e2ee_err("Compare safety numbers with this user before marking them verified.")
+            })?;
             self.refresh_keys_locked(&mut st, user).await?;
             let key = st
                 .keys
@@ -1994,6 +2105,12 @@ impl E2eeManager {
                 .and_then(|k| k.master.as_ref())
                 .map(|m| m.master_key.clone())
                 .ok_or_else(|| e2ee_err("This user hasn't set up encryption yet."))?;
+            if key != compared {
+                st.compared.remove(&user);
+                return Err(e2ee_err(
+                    "This user's keys changed while you were comparing. Compare the new safety number before verifying.",
+                ));
+            }
             st.local.verified.insert(user, key);
             st.local.dismiss_user(user);
         } else {
@@ -2054,8 +2171,26 @@ impl E2eeManager {
     }
 
     /// Cross-sign another of our devices with the master key this device holds.
+    ///
+    /// Prefer [`sign_device_checked`](Self::sign_device_checked): this signs
+    /// whatever identity key the server lists for `device` right now.
     pub async fn sign_device(&self, device: DeviceId) -> Result<()> {
+        self.sign_device_inner(device, None).await
+    }
+
+    /// Like [`sign_device`](Self::sign_device), but only if the device's
+    /// identity key still has `fingerprint` (the
+    /// [`key_fingerprint`] the user compared with the one shown on that
+    /// device). Stops the server from swapping in a key of its own.
+    pub async fn sign_device_checked(&self, device: DeviceId, fingerprint: &str) -> Result<()> {
+        self.sign_device_inner(device, Some(fingerprint)).await
+    }
+
+    async fn sign_device_inner(&self, device: DeviceId, fingerprint: Option<&str>) -> Result<()> {
         let mut st = self.inner.state.lock().await;
+        if let Some(me) = st.me {
+            self.refresh_keys_locked(&mut st, me).await?;
+        }
         let me = st.me.ok_or_else(|| e2ee_err("not signed in"))?;
         let master = st
             .master
@@ -2066,6 +2201,13 @@ impl E2eeManager {
             .get(&me)
             .and_then(|k| k.devices.iter().find(|d| d.id == device).cloned())
             .ok_or_else(|| e2ee_err("unknown device"))?;
+        if let Some(fp) = fingerprint
+            && key_fingerprint(d.identity_key.as_slice()) != fp
+        {
+            return Err(e2ee_err(
+                "This device's key changed since it was shown; check its key again before verifying it.",
+            ));
+        }
         let req = master
             .cross_signing_request(me, std::slice::from_ref(&d))
             .map_err(crypto)?;
@@ -2120,6 +2262,63 @@ impl E2eeManager {
     pub async fn decrypt_for_test(&self, message: &Message) -> Result<E2eeMessageBody> {
         self.decrypt_message(message).await
     }
+}
+
+/// What the sender's device list says about the device a message came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SenderDevice {
+    Registered,
+    /// We have no device list for the sender.
+    Unknown,
+    NotRegistered,
+    KeyMismatch,
+}
+
+fn sender_device_check(
+    st: &State,
+    d: &miackalvin_crypto::session::Decrypted,
+    key: &[u8],
+) -> SenderDevice {
+    let Some(k) = st.keys.get(&d.sender_user) else {
+        return SenderDevice::Unknown;
+    };
+    match k.devices.iter().find(|x| x.id == d.sender_device) {
+        None => SenderDevice::NotRegistered,
+        Some(dev) if dev.identity_key.as_slice() == key => SenderDevice::Registered,
+        Some(_) => SenderDevice::KeyMismatch,
+    }
+}
+
+/// May we encrypt to `member` under our trust policy? Only users we verified
+/// are restricted: every device of theirs in the group must be registered
+/// with the key it has in the group and be [`eligible`] (cross-signed by the
+/// verified master key). Other members may have added devices we would not
+/// have, so the group's membership alone is not enough.
+fn member_acceptable(
+    local: &LocalData,
+    member: &miackalvin_crypto::session::MemberInfo,
+    keys: Option<&UserKeys>,
+) -> bool {
+    let master = keys.and_then(|k| k.master.as_ref());
+    let verification = local.verification(member.user_id, master);
+    if verification == Verification::Unverified {
+        return true;
+    }
+    keys.is_some_and(|k| {
+        k.devices.iter().any(|d| {
+            d.id == member.device_id
+                && d.user_id == member.user_id
+                && d.identity_key.as_slice() == member.identity_key
+                && eligible(d, master, verification)
+        })
+    })
+}
+
+/// Our own device record as the server lists it is only signed if it carries
+/// the identity key this device actually holds: the server could otherwise
+/// get a key of its choosing cross-signed by our master key.
+fn own_record_matches(device: &Device, local_key: &[u8]) -> bool {
+    !local_key.is_empty() && device.identity_key.as_slice() == local_key
 }
 
 /// Keep `FutureEpoch` etc. distinguishable for callers of `apply_locked`.
@@ -2283,5 +2482,156 @@ mod tests {
             storage_key(UserId::NIL, "snapshot"),
             format!("{}:snapshot", UserId::NIL)
         );
+    }
+
+    fn device(user: UserId, master: Option<&MasterKey>) -> (Device, [u8; 32]) {
+        let key = DeviceKey::generate().unwrap();
+        let req = key.register_request("d", user, master);
+        let pk: [u8; 32] = req.identity_key.as_slice().try_into().unwrap();
+        (
+            Device {
+                id: DeviceId::new(),
+                user_id: user,
+                name: "d".into(),
+                identity_key: req.identity_key,
+                cross_signature: req.cross_signature,
+                created_at: chrono::Utc::now(),
+                last_seen_at: None,
+            },
+            pk,
+        )
+    }
+
+    fn member(d: &Device, key: [u8; 32]) -> miackalvin_crypto::session::MemberInfo {
+        miackalvin_crypto::session::MemberInfo {
+            user_id: d.user_id,
+            device_id: d.id,
+            identity_key: key,
+        }
+    }
+
+    /// Audit 2026-12 E2EE-02: who may receive our messages once we verified a user.
+    #[test]
+    fn verified_users_only_receive_on_signed_registered_devices() {
+        let bob = UserId::new();
+        let master = MasterKey::generate().unwrap();
+        let xs = CrossSigningKey {
+            user_id: bob,
+            master_key: Bytes(master.public_key().to_vec()),
+            updated_at: chrono::Utc::now(),
+        };
+        let (signed, signed_pk) = device(bob, Some(&master));
+        let (unsigned, unsigned_pk) = device(bob, None);
+        let keys = UserKeys {
+            devices: vec![signed.clone(), unsigned.clone()],
+            master: Some(xs.clone()),
+        };
+        let mut local = LocalData::default();
+        // Not verified: trust on first use, anything registered goes.
+        assert!(member_acceptable(
+            &local,
+            &member(&unsigned, unsigned_pk),
+            Some(&keys)
+        ));
+        local.verified.insert(bob, xs.master_key.clone());
+        assert!(member_acceptable(
+            &local,
+            &member(&signed, signed_pk),
+            Some(&keys)
+        ));
+        assert!(!member_acceptable(
+            &local,
+            &member(&unsigned, unsigned_pk),
+            Some(&keys)
+        ));
+        // A leaf whose key differs from the registered one.
+        assert!(!member_acceptable(
+            &local,
+            &member(&signed, [5; 32]),
+            Some(&keys)
+        ));
+        // A made-up device that isn't registered at all.
+        let (ghost, ghost_pk) = device(bob, Some(&master));
+        assert!(!member_acceptable(
+            &local,
+            &member(&ghost, ghost_pk),
+            Some(&keys)
+        ));
+        // No key info at all.
+        assert!(!member_acceptable(
+            &local,
+            &member(&signed, signed_pk),
+            None
+        ));
+        // Master key replaced (by the server): nothing of Bob's is acceptable.
+        let other = MasterKey::generate().unwrap();
+        let (resigned, resigned_pk) = device(bob, Some(&other));
+        let swapped = UserKeys {
+            devices: vec![resigned.clone()],
+            master: Some(CrossSigningKey {
+                master_key: Bytes(other.public_key().to_vec()),
+                ..xs
+            }),
+        };
+        assert!(!member_acceptable(
+            &local,
+            &member(&resigned, resigned_pk),
+            Some(&swapped)
+        ));
+    }
+
+    /// Audit 2026-12 E2EE-06: a message's sending device must be registered.
+    #[test]
+    fn sender_device_must_be_registered_with_its_key() {
+        let alice = UserId::new();
+        let (dev, pk) = device(alice, None);
+        let decrypted = |device_id| miackalvin_crypto::session::Decrypted {
+            channel_id: ChannelId::new(),
+            body: E2eeMessageBody {
+                content: String::new(),
+                attachments: vec![],
+                reply_to: None,
+                mentions: vec![],
+                sticker: None,
+                edit_of: None,
+            },
+            sender_user: alice,
+            sender_device: device_id,
+            sender_identity_key: Some(pk),
+            epoch: 1,
+        };
+        let mut st = State::default();
+        assert_eq!(
+            sender_device_check(&st, &decrypted(dev.id), &pk),
+            SenderDevice::Unknown
+        );
+        st.keys.insert(
+            alice,
+            UserKeys {
+                devices: vec![dev.clone()],
+                master: None,
+            },
+        );
+        assert_eq!(
+            sender_device_check(&st, &decrypted(dev.id), &pk),
+            SenderDevice::Registered
+        );
+        assert_eq!(
+            sender_device_check(&st, &decrypted(DeviceId::new()), &pk),
+            SenderDevice::NotRegistered
+        );
+        assert_eq!(
+            sender_device_check(&st, &decrypted(dev.id), &[1; 32]),
+            SenderDevice::KeyMismatch
+        );
+    }
+
+    /// Audit 2026-12 E2EE-04.
+    #[test]
+    fn own_device_is_only_signed_with_its_real_key() {
+        let (dev, pk) = device(UserId::new(), None);
+        assert!(own_record_matches(&dev, &pk));
+        assert!(!own_record_matches(&dev, &[3; 32]));
+        assert!(!own_record_matches(&dev, &[]));
     }
 }

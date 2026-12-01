@@ -949,3 +949,143 @@ async fn recovery_key_backup_restores_history_on_a_fresh_device() {
     let v2 = alice2.client.http().key_backup().await.unwrap().version;
     assert!(v2 > backup.version);
 }
+
+// ─── malicious server (audit 2026-12) ─────────────────────────────────────
+
+fn e2ee_text(e: &miackalvin_client_core::ClientError) -> String {
+    miackalvin_client_core::e2ee::manager::e2ee_message(e)
+}
+
+/// The server plays tricks with what it relays and stores: it replays a
+/// ciphertext into another conversation (E2EE-01), swaps a master key while
+/// the user compares safety numbers (E2EE-05), and relies on another member
+/// having added a device the verifying user would never encrypt to (E2EE-02).
+#[tokio::test]
+async fn malicious_server_cannot_relocate_messages_or_bypass_verification() {
+    let srv = TestServer::start().await;
+    let mut devs = users(&srv, &["alice", "bob"]).await;
+    let bob = devs.pop().unwrap();
+    let alice = devs.pop().unwrap();
+    let ch = dm(&alice, &bob).await;
+    let m = alice.send(ch, "for bob, in our DM").await;
+    bob.sees_text(m.id, "for bob, in our DM").await;
+
+    // E2EE-01: the same ciphertext presented in another channel, under its
+    // own id (cache hit) or a new one, is not shown there.
+    for id in [m.id, MessageId::new()] {
+        let mut moved = m.clone();
+        moved.id = id;
+        moved.channel_id = ChannelId::new();
+        let err = bob.e2ee.decrypt_for_test(&moved).await.unwrap_err();
+        assert!(e2ee_text(&err).contains("different conversation"), "{err}");
+    }
+
+    // E2EE-05: "verified" pins the key behind the safety number shown.
+    let bob_id = bob.user_id();
+    assert!(alice.e2ee.set_verified(bob_id, true).await.is_err());
+    alice.e2ee.safety_number(bob_id).await.unwrap();
+    let (real,): (Vec<u8>,) =
+        sqlx::query_as("SELECT master_key FROM cross_signing_keys WHERE user_id = $1")
+            .bind(bob_id.0)
+            .fetch_one(&srv.state.db)
+            .await
+            .unwrap();
+    let set_master = |k: Vec<u8>| {
+        let db = srv.state.db.clone();
+        async move {
+            sqlx::query("UPDATE cross_signing_keys SET master_key = $2 WHERE user_id = $1")
+                .bind(bob_id.0)
+                .bind(k)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+    };
+    set_master(vec![7u8; 32]).await;
+    let err = alice.e2ee.set_verified(bob_id, true).await.unwrap_err();
+    assert!(e2ee_text(&err).contains("changed"), "{err}");
+    set_master(real).await;
+    alice.e2ee.safety_number(bob_id).await.unwrap();
+    alice.e2ee.set_verified(bob_id, true).await.unwrap();
+
+    // E2EE-02: Bob signs in on a new, not-yet-cross-signed device. Bob's own
+    // client adds it to the DM (trust on first use from his side), but Alice
+    // verified Bob, so she must not encrypt to it.
+    let bob2 = device(
+        &srv,
+        "bob-2",
+        login(&srv, "bob", "bob phone").await,
+        MemoryCryptoStore::new(),
+        config("bob phone"),
+    )
+    .await;
+    bob2.member_of(ch).await;
+    let b2 = bob2.device_id().await;
+    until("alice's group contains bob-2", || async {
+        alice
+            .e2ee
+            .group_members(ch)
+            .await
+            .iter()
+            .any(|(_, d)| *d == b2)
+    })
+    .await;
+    let err = alice
+        .client
+        .send_message(ch, Draft::text("must not reach bob-2"))
+        .await
+        .unwrap_err();
+    assert!(e2ee_text(&err).starts_with("Not sent"), "{err}");
+
+    // Once Bob cross-signs it with the master key Alice verified, sending works.
+    bob.e2ee.refresh_user(bob_id).await.unwrap();
+    bob.e2ee.sign_device(b2).await.unwrap();
+    let ok = alice.send(ch, "now signed").await;
+    bob2.sees_text(ok.id, "now signed").await;
+    bob.sees_text(ok.id, "now signed").await;
+}
+
+/// E2EE-04: when a device restores the master key it cross-signs *its own*
+/// identity key, not whatever key the server lists for it.
+#[tokio::test]
+async fn restore_does_not_sign_a_server_substituted_device_key() {
+    let srv = TestServer::start().await;
+    let mut devs = users(&srv, &["alice", "bob"]).await;
+    let _bob = devs.pop().unwrap();
+    let alice = devs.pop().unwrap();
+    let key = alice.e2ee.generate_recovery_key().unwrap();
+    alice.e2ee.confirm_recovery_key(&key).await.unwrap();
+
+    let alice2 = device(
+        &srv,
+        "alice-2",
+        login(&srv, "alice", "alice new laptop").await,
+        MemoryCryptoStore::new(),
+        config("alice new laptop"),
+    )
+    .await;
+    let a2 = alice2.device_id().await;
+    // Any 32 bytes: a key the server (not alice-2) would hold the secret of.
+    let ghost = vec![9u8; 32];
+    sqlx::query("UPDATE devices SET identity_key = $2 WHERE id = $1")
+        .bind(a2.0)
+        .bind(&ghost)
+        .execute(&srv.state.db)
+        .await
+        .unwrap();
+
+    let report = alice2
+        .e2ee
+        .restore_from_backup(RestoreSecret::RecoveryKey(key))
+        .await
+        .unwrap();
+    assert!(report.master_key);
+    assert!(!report.device_signed, "{report:?}");
+    let (sig,): (Option<Vec<u8>>,) =
+        sqlx::query_as("SELECT cross_signature FROM devices WHERE id = $1")
+            .bind(a2.0)
+            .fetch_one(&srv.state.db)
+            .await
+            .unwrap();
+    assert!(sig.is_none(), "the ghost key was cross-signed");
+}
