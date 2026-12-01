@@ -20,6 +20,24 @@
     "allow-open-external",
     "allow-set-tray-status",
     "allow-keychain-status",
-    "allow-deep-link-take"
+    "allow-deep-link-take",
+    "allow-voice-capabilities",
+    "allow-voice-join",
+    "allow-voice-leave",
+    "allow-voice-signal",
+    "allow-voice-set-mute",
+    "allow-voice-set-deaf",
+    "allow-voice-set-input-mode",
+    "allow-voice-set-ptt",
+    "allow-voice-set-vad-threshold",
+    "allow-voice-set-noise-suppression",
+    "allow-voice-apply-settings",
+    "allow-voice-set-input-device",
+    "allow-voice-set-output-device",
+    "allow-voice-refresh-devices",
+    "allow-voice-set-user-volume",
+    "allow-voice-set-output-volume",
+    "allow-voice-play-clip",
+    "allow-voice-stats"
   ]
 }

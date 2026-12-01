@@ -37,3 +37,95 @@ commands.allow = ["keychain_status"]
 identifier = "allow-deep-link-take"
 description = "Take the deep links that arrived before the UI was listening"
 commands.allow = ["deep_link_take"]
+
+# ── native voice engine (src/voice.rs) ──────────────────────────────────────
+
+[[permission]]
+identifier = "allow-voice-capabilities"
+description = "Native voice engine: report capabilities and the audio devices in use"
+commands.allow = ["voice_capabilities"]
+
+[[permission]]
+identifier = "allow-voice-join"
+description = "Native voice engine: start a media session with the server's SFU"
+commands.allow = ["voice_join"]
+
+[[permission]]
+identifier = "allow-voice-leave"
+description = "Native voice engine: end the media session"
+commands.allow = ["voice_leave"]
+
+[[permission]]
+identifier = "allow-voice-signal"
+description = "Native voice engine: feed SFU signalling relayed from the gateway"
+commands.allow = ["voice_signal"]
+
+[[permission]]
+identifier = "allow-voice-set-mute"
+description = "Native voice engine: self-mute"
+commands.allow = ["voice_set_mute"]
+
+[[permission]]
+identifier = "allow-voice-set-deaf"
+description = "Native voice engine: self-deafen"
+commands.allow = ["voice_set_deaf"]
+
+[[permission]]
+identifier = "allow-voice-set-input-mode"
+description = "Native voice engine: voice activity or push-to-talk"
+commands.allow = ["voice_set_input_mode"]
+
+[[permission]]
+identifier = "allow-voice-set-ptt"
+description = "Native voice engine: push-to-talk key state"
+commands.allow = ["voice_set_ptt"]
+
+[[permission]]
+identifier = "allow-voice-set-vad-threshold"
+description = "Native voice engine: voice activity threshold"
+commands.allow = ["voice_set_vad_threshold"]
+
+[[permission]]
+identifier = "allow-voice-set-noise-suppression"
+description = "Native voice engine: toggle noise suppression"
+commands.allow = ["voice_set_noise_suppression"]
+
+[[permission]]
+identifier = "allow-voice-apply-settings"
+description = "Native voice engine: apply all audio settings"
+commands.allow = ["voice_apply_settings"]
+
+[[permission]]
+identifier = "allow-voice-set-input-device"
+description = "Native voice engine: choose the microphone"
+commands.allow = ["voice_set_input_device"]
+
+[[permission]]
+identifier = "allow-voice-set-output-device"
+description = "Native voice engine: choose the speakers"
+commands.allow = ["voice_set_output_device"]
+
+[[permission]]
+identifier = "allow-voice-refresh-devices"
+description = "Native voice engine: list audio devices"
+commands.allow = ["voice_refresh_devices"]
+
+[[permission]]
+identifier = "allow-voice-set-user-volume"
+description = "Native voice engine: local per-user playback volume"
+commands.allow = ["voice_set_user_volume"]
+
+[[permission]]
+identifier = "allow-voice-set-output-volume"
+description = "Native voice engine: master output volume"
+commands.allow = ["voice_set_output_volume"]
+
+[[permission]]
+identifier = "allow-voice-play-clip"
+description = "Native voice engine: play a soundboard clip (at most 1 MiB)"
+commands.allow = ["voice_play_clip"]
+
+[[permission]]
+identifier = "allow-voice-stats"
+description = "Native voice engine: connection and audio statistics"
+commands.allow = ["voice_stats"]

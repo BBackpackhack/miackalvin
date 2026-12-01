@@ -5,8 +5,11 @@
 //! preview, soundboard and join sounds. Everything is stored in
 //! [`VoicePrefs`] (synced via `UserSettings.extra`) through
 //! `ctx.voice.update_prefs`, which also applies it to the engine.
+//! Desktop only: the audio engine choice ("Use native audio engine", kept
+//! per device) — see `logic::voice_engine`.
 
 use crate::components::*;
+use crate::logic::voice_engine::EngineReason;
 use crate::logic::voice_settings::{AutoSensitivity, Keybind, VoicePrefs, meter_fraction, percent};
 use crate::state::use_app;
 use crate::t;
@@ -72,6 +75,8 @@ pub fn VoiceSettings() -> impl IntoView {
     view! {
         <h1>{t!("settings.voice")}</h1>
 
+        {crate::platform::is_desktop().then(|| view! { <EngineSettings/> })}
+
         <div class="settings-section card voice-settings">
             <div class="vs-devices">
                 {move || view! { <Select label=t!("voice.settings.input") value=input_value options=inputs() on_change=move |v: String| ctx.voice.update_prefs(&ctx, |p| p.input_device = opt(v))/> }}
@@ -104,12 +109,18 @@ pub fn VoiceSettings() -> impl IntoView {
         <div class="settings-section card">
             <h3>{t!("voice.settings.processing")}</h3>
             <SwitchRow title=t!("voice.settings.noise") description=t!("voice.settings.noise_body") checked=pref(|p| p.noise_suppression) on_toggle=move |v| ctx.voice.update_prefs(&ctx, |p| p.noise_suppression = v)/>
-            <SwitchRow title=t!("voice.settings.echo") description=t!("voice.settings.echo_body") checked=pref(|p| p.echo_cancellation) on_toggle=move |v| ctx.voice.update_prefs(&ctx, |p| p.echo_cancellation = v)/>
+            <SwitchRow title=t!("voice.settings.echo") description=t!("voice.settings.echo_body") checked=pref(|p| p.echo_cancellation) disabled=Signal::derive(move || !ctx.voice.caps.get().echo_cancellation) on_toggle=move |v| ctx.voice.update_prefs(&ctx, |p| p.echo_cancellation = v)/>
+            <Show when=move || !ctx.voice.caps.get().echo_cancellation>
+                <p class="faint vs-hint">{t!("voice.settings.echo_native")}</p>
+            </Show>
             <SwitchRow title=t!("voice.settings.agc") description=t!("voice.settings.agc_body") checked=pref(|p| p.auto_gain_control) on_toggle=move |v| ctx.voice.update_prefs(&ctx, |p| p.auto_gain_control = v)/>
         </div>
 
         <div class="settings-section card">
             <h3>{t!("voice.settings.video")}</h3>
+            <Show when=move || !ctx.voice.caps.get().video>
+                <p class="faint vs-hint">{t!("voice.settings.video_native")}</p>
+            </Show>
             {move || view! { <Select label=t!("voice.camera") value=camera_value options=cameras() on_change=move |v: String| ctx.voice.update_prefs(&ctx, |p| p.video_device = opt(v))/> }}
             <CameraPreview/>
         </div>
@@ -139,6 +150,40 @@ pub fn VoiceSettings() -> impl IntoView {
                 });
                 ctx.toaster.success(t!("voice.settings.reset_done"));
             }>{t!("voice.settings.reset")}</Button>
+        </div>
+    }
+}
+
+/// Desktop: which engine runs voice, and the "Use native audio engine"
+/// switch (on and locked when the webview has no WebRTC).
+#[component]
+fn EngineSettings() -> impl IntoView {
+    let ctx = use_app();
+    let v = ctx.voice;
+    let no_webrtc = move || v.engine_reason.get() == Some(EngineReason::NoWebRtc);
+    view! {
+        <div class="settings-section card vs-engine">
+            <h3>{t!("voice.settings.engine")}</h3>
+            <SwitchRow
+                title=t!("voice.settings.native")
+                description=t!("voice.settings.native_body")
+                checked=Signal::derive(move || v.prefer_native.get() || no_webrtc())
+                disabled=Signal::derive(no_webrtc)
+                on_toggle=move |on| v.set_prefer_native(&ctx, on)
+            />
+            <p class="faint vs-hint vs-engine-status">{move || {
+                if no_webrtc() {
+                    t!("voice.settings.engine_no_webrtc")
+                } else if v.is_native() {
+                    t!("voice.settings.engine_native")
+                } else {
+                    t!("voice.settings.engine_web")
+                }
+            }}</p>
+            <Show when=move || v.engine_swap_pending.get()>
+                <p class="faint vs-hint">{t!("voice.settings.engine_pending")}</p>
+            </Show>
+            {move || v.audio_warning.get().map(|w| view! { <p class="vs-hint vs-engine-warning" role="status">{w}</p> })}
         </div>
     }
 }

@@ -9,6 +9,8 @@
 //!   [`deep_link`]), autostart
 //! * signed auto-updates
 //! * WebRTC enabled in WebKitGTK on Linux (see `webkit.rs`)
+//! * a native voice engine (`voice_*` commands, `voice-event`s, see
+//!   [`voice`]) for webviews without WebRTC or users who prefer it
 //!
 //! Every command is gated by the capability in `capabilities/default.json`;
 //! `permissions/commands.toml` defines one permission per command.
@@ -23,6 +25,7 @@ mod links;
 #[cfg(feature = "self-test")]
 mod self_test;
 mod tray;
+mod voice;
 #[cfg(target_os = "linux")]
 mod webkit;
 
@@ -196,6 +199,22 @@ fn navigation_guard() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
+/// Audio I/O for the native voice engine: the system's devices — or, in the
+/// self-test, none at all (a tone stands in for the microphone), so the test
+/// never opens the machine's sound hardware.
+#[cfg(feature = "self-test")]
+fn voice_backend(self_test: Option<self_test::Mode>) -> voice::HostBackend {
+    match self_test {
+        Some(_) => self_test::voice_backend(),
+        None => voice::HostBackend::system(),
+    }
+}
+
+#[cfg(not(feature = "self-test"))]
+fn voice_backend(_self_test: Option<()>) -> voice::HostBackend {
+    voice::HostBackend::system()
+}
+
 fn main() {
     #[cfg(feature = "self-test")]
     let self_test = self_test::mode();
@@ -218,13 +237,21 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(navigation_guard())
         .manage(PttState::default())
-        .manage(Arc::new(Keychain::new(self_test.is_some())));
+        .manage(Arc::new(Keychain::new(self_test.is_some())))
+        .manage(Arc::new(voice::VoiceHost::new(voice_backend(self_test))));
 
     macro_rules! commands {
         ($($extra:tt)*) => {
             tauri::generate_handler![
                 secret_get, secret_set, secret_delete, keychain_status, set_ptt_shortcut, open_external,
-                set_tray_status, deep_link_take $($extra)*
+                set_tray_status, deep_link_take,
+                voice::voice_capabilities, voice::voice_join, voice::voice_leave, voice::voice_signal,
+                voice::voice_set_mute, voice::voice_set_deaf, voice::voice_set_input_mode,
+                voice::voice_set_ptt, voice::voice_set_vad_threshold, voice::voice_set_noise_suppression,
+                voice::voice_apply_settings, voice::voice_set_input_device, voice::voice_set_output_device,
+                voice::voice_refresh_devices, voice::voice_set_user_volume, voice::voice_set_output_volume,
+                voice::voice_play_clip, voice::voice_stats
+                $($extra)*
             ]
         };
     }

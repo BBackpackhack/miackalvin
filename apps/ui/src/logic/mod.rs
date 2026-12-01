@@ -8,7 +8,8 @@ pub mod fuzzy;
 pub mod grouping;
 pub mod mentions;
 pub mod qr;
-// voice: call layout, preferences / keybinds, media errors & chimes
+// voice: engine selection, call layout, preferences / keybinds, media errors & chimes
+pub mod voice_engine;
 pub mod voice_layout;
 pub mod voice_media;
 pub mod voice_settings;

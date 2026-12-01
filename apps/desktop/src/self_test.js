@@ -85,6 +85,232 @@
 
   const ACL_DENIED = /not allowed|denied/i;
 
+  // ── voice helpers ───────────────────────────────────────────────────────
+  const waitForAsync = async (pred, ms, every) => {
+    const end = Date.now() + ms;
+    for (;;) {
+      try {
+        if (await pred()) return true;
+      } catch (_) {
+        /* not yet */
+      }
+      if (Date.now() > end) return false;
+      await sleep(every || 100);
+    }
+  };
+  const waitEl = async (find, ms, what) => {
+    let el = null;
+    await waitFor(() => (el = find()), ms);
+    if (!el) throw new Error((what || 'element') + ' not found within ' + ms + ' ms');
+    return el;
+  };
+  // Type into a Leptos-bound <input> (its `on:input` handler updates the signal).
+  const typeInto = (el, value) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const pressKey = (key, opts) =>
+    window.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key, bubbles: true, cancelable: true }, opts || {})));
+  const cssStr = (s) => '"' + String(s).replace(/["\\]/g, '\\$&') + '"';
+  // 200 ms of a 1 kHz tone as a 48 kHz mono 16-bit WAV, base64 (a soundboard clip).
+  const wavClip = () => {
+    const rate = 48000, n = rate / 5;
+    const d = new DataView(new ArrayBuffer(44 + n * 2));
+    const str = (o, s) => [...s].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0)));
+    str(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+    d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, rate, true);
+    d.setUint32(28, rate * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true);
+    str(36, 'data'); d.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) d.setInt16(44 + i * 2, Math.round(Math.sin((2 * Math.PI * 1000 * i) / rate) * 12000), true);
+    let bin = '';
+    new Uint8Array(d.buffer).forEach((b) => (bin += String.fromCharCode(b)));
+    return btoa(bin);
+  };
+
+  // Engine selection, the native engine's IPC surface and — with a throwaway
+  // server + voice peer from self-test.sh — a real call through its SFU,
+  // joined through the UI like a user would.
+  async function voiceChecks(hasRtc) {
+    const engine = document.documentElement.getAttribute('data-voice-engine');
+    if (!hasRtc) {
+      check('voice: no RTCPeerConnection in this webview → the UI selected the native engine', engine === 'native', engine);
+    } else if (CFG.forceNative) {
+      check('voice: "Use native audio engine" selects the native engine although the webview has WebRTC', engine === 'native', engine);
+    } else {
+      check('voice: the webview has WebRTC → the UI selected the WebRTC engine', engine === 'web', engine);
+      skip('voice: native engine call through the SFU', 'the webview has WebRTC (MIACKALVIN_SELF_TEST_FORCE_NATIVE=1 tests the native engine)');
+      return;
+    }
+    if (engine !== 'native') return;
+
+    // ── the shell's native engine over IPC (no server needed) ──
+    const ZERO = '00000000-0000-0000-0000-000000000000';
+    const caps = await expectOk('voice ipc: voice_capabilities reports an audio-only engine', 'voice_capabilities', {}, (v) =>
+      v && v.capabilities && v.capabilities.audio === true && v.capabilities.video === false && v.capabilities.screen_share === false
+        ? true
+        : 'unexpected ' + JSON.stringify(v)
+    );
+    const warning = caps && caps.audio && caps.audio.warning;
+    check(
+      'voice ipc: no audio devices in the sandbox → silent I/O plus a warning for the UI (sound hardware never opened)',
+      !!caps && caps.audio.input === 'silent' && caps.audio.output === 'silent' && typeof warning === 'string' && warning.length > 0,
+      caps && caps.audio
+    );
+    await expectErr('voice ipc: output volume out of range rejected', 'voice_set_output_volume', { volume: 5 }, /between 0 and 2/);
+    await expectErr('voice ipc: negative user volume rejected', 'voice_set_user_volume', { user_id: ZERO, volume: -1 }, /between 0 and 2/);
+    await expectErr('voice ipc: malformed user id rejected', 'voice_set_user_volume', { user_id: 'nope', volume: 1 });
+    await expectErr('voice ipc: control characters in a device id rejected', 'voice_set_input_device', { device_id: 'a\nb' }, /invalid device id/);
+    await expectErr('voice ipc: VAD threshold out of range rejected', 'voice_set_vad_threshold', { threshold_db: 20 }, /threshold/);
+    await expectErr('voice ipc: clip over 1 MiB rejected', 'voice_play_clip', { bytes: 'A'.repeat(1400000), volume: 1 }, /too large/);
+    await expectErr('voice ipc: clip that is not base64 rejected', 'voice_play_clip', { bytes: '%%%%', volume: 1 }, /base64/);
+    await expectErr('voice ipc: oversized SDP rejected', 'voice_signal', { signal: { type: 'answer', sdp: 'x'.repeat(200 * 1024) } }, /too large/);
+    await expectErr(
+      'voice ipc: non-STUN/TURN ICE server rejected',
+      'voice_join',
+      { opts: { channel_id: ZERO, user_id: ZERO, ice_servers: [{ urls: ['https://evil.example/'] }], bitrate: 64000 } },
+      /stun/
+    );
+    await expectErr('voice ipc: settings with an out-of-range volume rejected', 'voice_apply_settings', { settings: { output_volume: 3 } }, /between 0 and 2/);
+    await expectOk('voice ipc: voice_stats while idle', 'voice_stats', {}, (v) =>
+      v && v.state !== 'connected' && v.output && typeof v.output.frames === 'number' ? true : JSON.stringify(v)
+    );
+
+    const V = CFG.voice;
+    if (!V) {
+      skip('voice: call through the server SFU', 'no throwaway server in this run (self-test.sh starts one when Postgres answers on :55432)');
+      return;
+    }
+    if (V.error || !V.server) {
+      check('voice: setup written by the voice peer', false, V);
+      return;
+    }
+    const stats = () => invoke('voice_stats');
+
+    // ── sign in as user A through the sign-in screen ──
+    const urlInput = await waitEl(() => document.querySelector('.auth input[autocomplete="url"]'), 10000, 'instance address field');
+    typeInto(urlInput, V.server);
+    urlInput.form.requestSubmit();
+    const userInput = await waitEl(() => document.querySelector('.auth input[autocomplete="username"]'), 15000, 'username field');
+    typeInto(userInput, V.a.username);
+    typeInto(document.querySelector('.auth input[autocomplete="current-password"]'), V.a.password);
+    userInput.form.requestSubmit();
+    const signedIn = await waitFor(() => document.querySelector('nav.rail') && !document.querySelector('.auth'), 20000);
+    check('voice: signed in to the throwaway server through the UI', signedIn, { server: V.server, text: signedIn ? null : document.body.innerText.slice(0, 300) });
+    if (!signedIn) return;
+
+    // ── Voice & Video settings (native engine section; RNNoise would eat the test tone) ──
+    pressKey(',', { ctrlKey: true });
+    const nav = await waitEl(() => [...document.querySelectorAll('.settings-nav nav button')].find((b) => b.textContent.trim() === 'Voice & Video'), 5000, 'Voice & Video settings');
+    nav.click();
+    const engineSwitch = await waitEl(
+      () => document.querySelector('.settings button[role="switch"][aria-label="Use native audio engine (desktop)"]'),
+      5000,
+      'native engine switch'
+    );
+    check(
+      'voice settings: "Use native audio engine (desktop)" is on' + (hasRtc ? '' : ' and locked (no WebRTC in this webview)'),
+      engineSwitch.getAttribute('aria-checked') === 'true' && (hasRtc || engineSwitch.disabled),
+      { checked: engineSwitch.getAttribute('aria-checked'), disabled: engineSwitch.disabled, status: (document.querySelector('.vs-engine-status') || {}).textContent }
+    );
+    const shownWarning = await waitFor(() => (document.querySelector('.vs-engine-warning') || {}).textContent === warning, 3000);
+    check('voice settings: the missing-audio-device warning is shown', shownWarning, (document.querySelector('.vs-engine-warning') || {}).textContent);
+    const ns = document.querySelector('.settings button[role="switch"][aria-label="Noise suppression"]');
+    if (ns && ns.getAttribute('aria-checked') === 'true') ns.click();
+    check('voice settings: noise suppression switched off (the preference reaches the native engine)', !!ns && (await waitFor(() => ns.getAttribute('aria-checked') === 'false', 2000)));
+    pressKey('Escape');
+    await waitFor(() => !document.querySelector('.settings'), 3000);
+
+    // ── join the voice channel the way a user does: guild → voice channel ──
+    const guildBtn = await waitEl(() => document.querySelector('nav.rail button.rail-btn[data-tooltip=' + cssStr(V.guild.name) + ']'), 15000, 'guild in the server rail');
+    guildBtn.click();
+    const channel = await waitEl(
+      () => [...document.querySelectorAll('.channel-item')].find((b) => (b.querySelector('.name') || {}).textContent === V.voice_channel.name),
+      10000,
+      'voice channel in the sidebar'
+    );
+    channel.click();
+    check(
+      'voice: the no-audio-device warning is shown (toast) when joining',
+      await waitFor(() => document.body.innerText.includes(warning), 5000)
+    );
+    const connected =await waitForAsync(async () => (await stats()).state === 'connected', 25000);
+    check('voice: the native engine connects to the SFU (ICE + DTLS) after joining from the sidebar', connected, await stats());
+    if (!connected) return;
+    const tiles = await waitFor(() => document.querySelectorAll('.call .tile').length >= 2, 10000);
+    check('voice: the call view shows both participants', tiles, [...document.querySelectorAll('.call .tile')].map((t) => t.getAttribute('aria-label')));
+
+    // ── audio both ways ──
+    const heard = await waitForAsync(async () => (await stats()).output.loud_frames >= 50, 15000);
+    const s1 = await stats();
+    check("voice: the desktop app receives and plays B's tone (≥ 1 s audible output)", heard, s1.output);
+    check('voice: packets flow both ways', s1.packets_received > 50 && s1.packets_sent > 50, { sent: s1.packets_sent, received: s1.packets_received });
+    const ring = await waitFor(() => document.querySelector('.call .tile.speaking[aria-label=' + cssStr(V.b.display_name) + ']'), 10000);
+    check("voice: B's tile shows the speaking ring (SFU speaking events → UI)", !!ring);
+    check('voice: the desktop app transmits its own (test-tone) microphone', s1.transmitting === true && s1.input_level_db > -30, {
+      transmitting: s1.transmitting,
+      input_level_db: s1.input_level_db,
+    });
+    let peer = null;
+    const peerHeard = await waitForAsync(async () => {
+      peer = await action('voice-peer');
+      return peer.loud_frames >= 50 && peer.heard_a_speaking && peer.a_in_channel;
+    }, 15000, 250);
+    check("voice: B receives the desktop app's audio through the SFU (≥ 1 s audible) and sees A speaking", peerHeard, peer);
+
+    // ── audio-only UI ──
+    const cam = document.querySelector(".call-controls button[aria-label=\"Video isn't available with the native audio engine\"]");
+    const scr = document.querySelector(".call-controls button[aria-label=\"Screen sharing isn't available with the native audio engine\"]");
+    check('voice ui: camera and screen-share buttons are disabled with an explanation', !!cam && cam.disabled && !!scr && scr.disabled, {
+      camera: cam && cam.outerHTML.slice(0, 160),
+      screen: scr && scr.outerHTML.slice(0, 160),
+    });
+
+    // ── soundboard clip through the native mixer ──
+    const c0 = s1.clips;
+    await expectOk('voice: voice_play_clip plays a WAV clip during the call', 'voice_play_clip', { bytes: wavClip(), volume: 0.5 });
+    check('voice: the clip was accepted by the engine', (await stats()).clips === c0 + 1);
+
+    // ── push-to-talk: the global shortcut drives the native engine ──
+    const K_CTRL = 0xffe3, K_SHIFT = 0xffe1, K_F9 = 0xffc6;
+    await expectOk('voice ptt: register Control+Shift+F9', 'set_ptt_shortcut', { accelerator: 'Control+Shift+F9' });
+    await invoke('voice_set_input_mode', { mode: 'push_to_talk' });
+    const quiet = await waitForAsync(async () => (await stats()).transmitting === false, 5000, 50);
+    check('voice ptt: push-to-talk mode stops transmitting while the key is up', quiet);
+    let sawTx = false;
+    let polling = true;
+    const poller = (async () => {
+      while (polling) {
+        try {
+          if ((await stats()).transmitting) sawTx = true;
+        } catch (_) {
+          /* keep polling */
+        }
+        await sleep(20);
+      }
+    })();
+    try {
+      await action('press-keys', [K_CTRL, K_SHIFT, K_F9]);
+      await waitFor(() => sawTx, 1500);
+    } finally {
+      polling = false;
+      await poller;
+    }
+    check('voice ptt: the global shortcut (real X key events → ptt event → UI → voice_set_ptt) makes the engine transmit', sawTx);
+    check('voice ptt: releasing the key stops transmitting again', await waitForAsync(async () => (await stats()).transmitting === false, 3000, 50));
+    await invoke('voice_set_input_mode', { mode: 'voice_activity' });
+    await invoke('set_ptt_shortcut', { accelerator: null });
+
+    // ── B leaves (leave chime through the engine), then A leaves through the UI ──
+    const clipsBefore = (await stats()).clips;
+    await action('voice-peer-leave');
+    const gone = await waitFor(() => !document.querySelector('.call .tile[aria-label=' + cssStr(V.b.display_name) + ']'), 10000);
+    check("voice: B leaving removes their tile", gone);
+    check('voice: the leave chime goes through the native engine (voice_play_clip)', await waitForAsync(async () => (await stats()).clips > clipsBefore, 5000));
+    const leave = document.querySelector('.call-controls button[aria-label="Leave call"]');
+    if (leave) leave.click();
+    check('voice: leaving through the UI closes the native session', !!leave && (await waitForAsync(async () => (await stats()).state === 'closed', 5000)), await stats());
+  }
+
   try {
     // ── UI boot under the production CSP ────────────────────────────────
     const booted = await waitFor(() => !document.getElementById('boot') && document.querySelector('.auth'), 30000);
@@ -369,6 +595,9 @@
       events['tray-action'].slice()
     );
     check('tray: payloads are toggle-mute / toggle-deafen', JSON.stringify(events['tray-action']) === '["toggle-mute","toggle-deafen"]');
+    // Undo them (undeafen, then unmute) so the voice call below isn't muted.
+    await action('tray-menu', 'deafen');
+    await action('tray-menu', 'mute');
 
     // ── Close to tray ───────────────────────────────────────────────────
     try {
@@ -435,6 +664,13 @@
       check('deep-link: nothing queued once the UI has taken over', again.ok && Array.isArray(again.value) && again.value.length === 0, again);
     } catch (e) {
       check('deep-link / single-instance', false, errStr(e));
+    }
+
+    // ── Voice: engine selection, native engine IPC, a real call through the SFU ──
+    try {
+      await voiceChecks(hasRtc);
+    } catch (e) {
+      check('voice: checks ran to completion', false, errStr(e) + (e && e.stack ? '\n' + e.stack : ''));
     }
 
     // ── Navigation guard (last: a failure navigates away and the watchdog reports it) ──

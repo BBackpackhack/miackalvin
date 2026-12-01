@@ -23,14 +23,22 @@
 //!   writes to `~/.local/share/applications` and runs `xdg-mime`);
 //! * one extra command, `self_test_unlisted`, is registered that no
 //!   capability grants — the ACL must reject it;
-//! * a `securitypolicyviolation` collector is injected at document start.
+//! * a `securitypolicyviolation` collector is injected at document start;
+//! * the native voice engine sees no audio devices at all (it never opens
+//!   the machine's sound hardware): it runs with silent output — metered —
+//!   and a 660 Hz tone standing in for the missing microphone.
 //!
 //! Environment: `MIACKALVIN_SELF_TEST_TIMEOUT` (seconds, default 90),
 //! `MIACKALVIN_SELF_TEST_KEYCHAIN` (expected backend: `native` /
 //! `kernel-keyring`), `MIACKALVIN_SELF_TEST_REQUIRE_WEBRTC=1` (fail instead
-//! of skip when the system WebKitGTK was built without WebRTC). A deep link
-//! passed as the only argument is expected to reach the UI as the cold-start
-//! link.
+//! of skip when the system WebKitGTK was built without WebRTC),
+//! `MIACKALVIN_SELF_TEST_VOICE=<dir>` (a throwaway server + voice peer set
+//! up by `scripts/self-test.sh`: `<dir>/voice-setup.json` describes them,
+//! `voice-peer.json` is the peer's live status, creating `voice-peer.stop`
+//! makes it leave), `MIACKALVIN_SELF_TEST_FORCE_NATIVE=1` (select the native
+//! engine through the user setting even when the webview has WebRTC). A deep
+//! link passed as the only argument is expected to reach the UI as the
+//! cold-start link.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -46,6 +54,40 @@ pub const ENV: &str = "MIACKALVIN_SELF_TEST";
 const SECOND_INSTANCE: &str = "second-instance";
 const INIT_JS: &str = include_str!("self_test_init.js");
 const TEST_JS: &str = include_str!("self_test.js");
+const VOICE_ENV: &str = "MIACKALVIN_SELF_TEST_VOICE";
+const FORCE_NATIVE_ENV: &str = "MIACKALVIN_SELF_TEST_FORCE_NATIVE";
+/// The UI's "Use native audio engine" setting (`mk.` = the UI's kv prefix).
+const NATIVE_PREF_KEY: &str = "mk.voice_native_engine";
+
+/// The native voice engine's audio in self-test mode: no devices (so no
+/// sound hardware is ever opened), a tone as the microphone.
+pub fn voice_backend() -> crate::voice::HostBackend {
+    use miackalvin_voice_native::{AudioBackend, MemoryAudio, NullAudio, audio};
+    let mic = MemoryAudio::new();
+    mic.set_generator(Some(audio::tone(660.0, 0.3)));
+    crate::voice::HostBackend::new(
+        std::sync::Arc::new(NullAudio),
+        Box::new(move || mic.open_input(None)),
+    )
+}
+
+fn voice_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os(VOICE_ENV)
+        .filter(|v| !v.is_empty())
+        .map(Into::into)
+}
+
+/// `<dir>/voice-setup.json` written by the voice peer (server URL, user A's
+/// credentials, guild / channel names, the peer's user id).
+fn voice_setup() -> Value {
+    let Some(dir) = voice_dir() else {
+        return Value::Null;
+    };
+    std::fs::read_to_string(dir.join("voice-setup.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| json!({ "error": "voice-setup.json missing or unreadable" }))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -106,8 +148,17 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// Injects the CSP-violation collector and, once the UI has loaded, the test.
 pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
+    let force_native = std::env::var(FORCE_NATIVE_ENV).is_ok_and(|v| v == "1");
+    let init = if force_native {
+        // What the user setting stores; read by the UI when it picks an engine.
+        format!(
+            "try {{ localStorage.setItem('{NATIVE_PREF_KEY}', '1'); }} catch (_) {{}}\n{INIT_JS}"
+        )
+    } else {
+        INIT_JS.to_string()
+    };
     Builder::new("miackalvin-self-test")
-        .js_init_script(INIT_JS)
+        .js_init_script(init)
         .on_page_load(|webview, payload| {
             if payload.event() != PageLoadEvent::Finished || webview.label() != "main" {
                 return;
@@ -124,6 +175,8 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
                 "requireWebRtc": std::env::var("MIACKALVIN_SELF_TEST_REQUIRE_WEBRTC").is_ok_and(|v| v == "1"),
                 "coldLink": std::env::args().nth(1).and_then(|a| crate::deep_link::parse(&a)),
                 "pageUrl": payload.url().as_str(),
+                "voice": voice_setup(),
+                "forceNative": std::env::var(FORCE_NATIVE_ENV).is_ok_and(|v| v == "1"),
             });
             let script = format!("window.__MK_SELFTEST_CONFIG = {config};\n{TEST_JS}");
             let res = match app.get_webview_window("main") {
@@ -267,6 +320,20 @@ fn run_action<R: Runtime>(app: &AppHandle<R>, name: &str, args: &Value) -> Resul
             main_visible(app)
         }
         "main-visible" => main_visible(app),
+        // The voice peer's live status (see `bin/voice_peer.rs`).
+        "voice-peer" => {
+            let dir = voice_dir().ok_or("no voice peer in this run")?;
+            let text = std::fs::read_to_string(dir.join("voice-peer.json"))
+                .map_err(|e| format!("voice-peer.json: {e}"))?;
+            serde_json::from_str(&text).map_err(|e| e.to_string())
+        }
+        // Ask the voice peer to leave the call (it exits afterwards).
+        "voice-peer-leave" => {
+            let dir = voice_dir().ok_or("no voice peer in this run")?;
+            std::fs::write(dir.join("voice-peer.stop"), b"")
+                .map(|()| Value::Null)
+                .map_err(|e| e.to_string())
+        }
         // The autostart entry the plugin wrote (inside the throwaway HOME).
         "autostart-entry" => {
             let home = std::env::var("HOME").map_err(|e| e.to_string())?;

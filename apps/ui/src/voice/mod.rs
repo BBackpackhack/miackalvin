@@ -1,8 +1,11 @@
 //! Voice facade — the single place the UI talks to voice.
 //!
-//! [`VoiceCtl`] owns the media engine (`miackalvin_voice_web::WebVoiceEngine`,
-//! used by both the web client and the desktop webview) and implements the
-//! wiring contract of `miackalvin_voice_api`:
+//! [`VoiceCtl`] owns the media engine ([`UiEngine`]: the browser/webview
+//! WebRTC engine `miackalvin_voice_web::WebVoiceEngine`, or — in the desktop
+//! app when the webview has no `RTCPeerConnection` or the user asks for it —
+//! the shell's native engine [`native::DesktopNativeEngine`]; see
+//! `logic::voice_engine`) and implements the wiring contract of
+//! `miackalvin_voice_api`, identically for both:
 //!
 //! * join: `UpdateVoiceState{channel_id}` over the gateway; on `VOICE_READY`
 //!   → [`VoiceEngine::join`] with [`JoinOptions::from_ready`]
@@ -13,6 +16,7 @@
 //! * camera / screen share: `UpdateVoiceState{self_video|self_stream}` (the
 //!   SFU only forwards those tracks while the flag is set) + engine
 //!   `start_video` / `start_screen_share`; Go Live viewers `watch_stream`
+//!   (web engine only: [`VoiceCtl::caps`] says what the engine can do)
 //!
 //! Engine state (speaking users, remote tracks, connection state, stats,
 //! devices) is mirrored into signals for the call UI in `screens::voice`;
@@ -22,7 +26,12 @@
 //! on change and before every join.
 
 pub mod dom;
+pub mod engine;
+pub mod native;
 
+use crate::logic::voice_engine::{
+    EngineEnv, EngineKind, EngineReason, PREFER_NATIVE_KEY, parse_prefer_native, select_engine,
+};
 use crate::logic::voice_layout::{TileKey, quality_for_height};
 use crate::logic::voice_media::{
     Chime, EngineErrorSource, MediaErrorKind, MediaSource, chime_wav, classify_media_error,
@@ -30,6 +39,7 @@ use crate::logic::voice_media::{
 };
 use crate::logic::voice_settings::{AutoSensitivity, Keybind, VoicePrefs};
 use crate::state::AppCtx;
+pub use engine::UiEngine;
 use leptos::prelude::*;
 use miackalvin_client_core::store::Slices;
 use miackalvin_proto::gateway::{Event, UpdateVoiceState};
@@ -37,10 +47,9 @@ use miackalvin_proto::models::{Sound, VideoQuality};
 use miackalvin_proto::rest::{Patch, PlaySoundRequest, UpdateVoiceStateRequest};
 use miackalvin_proto::*;
 pub use miackalvin_voice_api::{
-    ConnectionState as MediaState, DeviceInfo, DeviceKind, EngineEvent, InputMode, JoinOptions,
-    TrackKind, VoiceEngine, VoiceStats,
+    Capabilities, ConnectionState as MediaState, DeviceInfo, DeviceKind, EngineEvent, InputMode,
+    JoinOptions, TrackKind, VoiceEngine, VoiceStats,
 };
-use miackalvin_voice_web::WebVoiceEngine;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -117,7 +126,20 @@ pub struct VoiceCtl {
     pub incoming: RwSignal<Option<ChannelId>>,
     /// Instance default sounds (`None` = not loaded yet).
     pub default_sounds: RwSignal<Option<Vec<Sound>>>,
-    engine: StoredValue<Option<WebVoiceEngine>, LocalStorage>,
+    /// Which engine runs voice, and why.
+    pub engine_kind: RwSignal<Option<EngineKind>>,
+    pub engine_reason: RwSignal<Option<EngineReason>>,
+    /// What the engine can do (the native engine is audio only).
+    pub caps: RwSignal<Capabilities>,
+    /// Native engine without microphone and/or speakers (shown in settings
+    /// and once per session when joining).
+    pub audio_warning: RwSignal<Option<String>>,
+    /// Desktop: "Use native audio engine" (local to this device).
+    pub prefer_native: RwSignal<bool>,
+    /// The engine changes once the current call ends.
+    pub engine_swap_pending: RwSignal<bool>,
+    engine: StoredValue<Option<UiEngine>, LocalStorage>,
+    audio_warned: StoredValue<bool>,
     me: RwSignal<UserId>,
     /// Start the camera as soon as the next `VOICE_READY` arrives.
     video_on_join: RwSignal<bool>,
@@ -183,7 +205,14 @@ impl VoiceCtl {
             soundboard: RwSignal::new(None),
             incoming: RwSignal::new(None),
             default_sounds: RwSignal::new(None),
+            engine_kind: RwSignal::new(None),
+            engine_reason: RwSignal::new(None),
+            caps: RwSignal::new(Capabilities::default()),
+            audio_warning: RwSignal::new(None),
+            prefer_native: RwSignal::new(false),
+            engine_swap_pending: RwSignal::new(false),
             engine: StoredValue::new_local(None),
+            audio_warned: StoredValue::new(false),
             me: RwSignal::new(UserId::NIL),
             video_on_join: RwSignal::new(false),
             leaving: RwSignal::new(false),
@@ -199,8 +228,13 @@ impl VoiceCtl {
     }
 
     /// The media engine (for video elements / previews).
-    pub fn engine(&self) -> Option<WebVoiceEngine> {
+    pub fn engine(&self) -> Option<UiEngine> {
         self.engine.get_value()
+    }
+
+    /// Voice runs on the desktop shell's native (audio-only) engine (tracked).
+    pub fn is_native(&self) -> bool {
+        self.engine_kind.get() == Some(EngineKind::Native)
     }
 
     /// Whether a media session is running.
@@ -209,34 +243,23 @@ impl VoiceCtl {
             .with_value(|e| e.as_ref().is_some_and(|e| e.is_joined()))
     }
 
-    /// Create the browser engine and pump its events (browser only).
+    /// Create the media engine and pump its events (browser / webview only).
     pub fn install(&self, ctx: AppCtx) {
         if !cfg!(target_arch = "wasm32") {
             return;
         }
         self.ctx.set_value(Some(ctx));
-        let engine = WebVoiceEngine::new();
-        self.has_media.set(engine.capabilities().audio);
-        let events = engine.take_events();
-        self.engine.set_value(Some(engine));
         if let Some(cached) = crate::platform::kv()
             .get(PREFS_KEY)
             .and_then(|s| serde_json::from_str::<VoicePrefs>(&s).ok())
         {
             self.prefs.set(cached.sanitized());
         }
+        self.prefer_native.set(parse_prefer_native(
+            crate::platform::kv().get(PREFER_NATIVE_KEY).as_deref(),
+        ));
         self.adopt_keybinds_page_shortcut();
-        self.apply_prefs(None);
-        self.with_engine(|e| e.refresh_devices());
-        if let Some(mut events) = events {
-            let this = *self;
-            leptos::task::spawn_local(async move {
-                use futures::StreamExt;
-                while let Some(ev) = events.next().await {
-                    this.on_engine_event(&ctx, ev);
-                }
-            });
-        }
+        self.install_engine(ctx);
         self.install_effects(ctx);
         self.install_keys();
         let this = *self;
@@ -248,7 +271,95 @@ impl VoiceCtl {
         });
     }
 
-    fn with_engine(&self, f: impl FnOnce(&WebVoiceEngine)) {
+    fn engine_env(&self) -> EngineEnv {
+        EngineEnv {
+            desktop: crate::platform::is_desktop(),
+            webrtc: crate::platform::has_webrtc(),
+            prefer_native: self.prefer_native.get_untracked(),
+        }
+    }
+
+    /// Create the engine [`select_engine`] picks, apply the preferences and
+    /// pump its events into the UI.
+    fn install_engine(&self, ctx: AppCtx) {
+        let (kind, reason) = select_engine(self.engine_env());
+        let engine = UiEngine::new(kind);
+        let caps = engine.capabilities();
+        self.engine_kind.set(Some(kind));
+        self.engine_reason.set(Some(reason));
+        self.caps.set(caps);
+        self.has_media.set(caps.audio);
+        self.audio_warning.set(None);
+        if let Some(root) = crate::platform::document().and_then(|d| d.document_element()) {
+            let _ = root.set_attribute("data-voice-engine", kind.as_str());
+        }
+        let events = engine.take_events();
+        if let UiEngine::Native(native) = &engine {
+            let this = *self;
+            native.load_info(move |info| {
+                this.caps.set(info.capabilities);
+                this.has_media.set(info.capabilities.audio);
+                this.audio_warning.set(info.audio.warning);
+                if this.joined_here.get_untracked() {
+                    this.warn_audio();
+                }
+            });
+        }
+        self.engine.set_value(Some(engine));
+        self.apply_prefs(None);
+        self.with_engine(|e| e.refresh_devices());
+        if let Some(mut events) = events {
+            let this = *self;
+            leptos::task::spawn_local(async move {
+                use futures::StreamExt;
+                while let Some(ev) = events.next().await {
+                    this.on_engine_event(&ctx, ev);
+                }
+            });
+        }
+    }
+
+    /// Desktop: turn "Use native audio engine" on / off. Takes effect now,
+    /// or once the current call ends.
+    pub fn set_prefer_native(&self, ctx: &AppCtx, on: bool) {
+        self.prefer_native.set(on);
+        crate::platform::kv().set(PREFER_NATIVE_KEY, if on { "1" } else { "0" });
+        self.reselect_engine(ctx);
+    }
+
+    fn reselect_engine(&self, ctx: &AppCtx) {
+        let (kind, reason) = select_engine(self.engine_env());
+        if self.engine_kind.get_untracked() == Some(kind) {
+            self.engine_reason.set(Some(reason));
+            self.engine_swap_pending.set(false);
+            return;
+        }
+        if self.is_joined() {
+            self.engine_swap_pending.set(true);
+            return;
+        }
+        self.engine_swap_pending.set(false);
+        self.with_engine(|e| e.leave());
+        // Dropping the old engine ends its event pump.
+        self.engine.set_value(None);
+        self.install_engine(*ctx);
+    }
+
+    /// The native engine has no microphone / speakers: say so (once).
+    fn warn_audio(&self) {
+        let Some(w) = self.audio_warning.get_untracked() else {
+            return;
+        };
+        if self.audio_warned.get_value() {
+            return;
+        }
+        self.audio_warned.set_value(true);
+        if let Some(ctx) = self.ctx.get_value() {
+            ctx.toaster.warning(crate::t!("voice.native.no_devices"), w);
+        }
+    }
+
+    fn with_engine(&self, f: impl FnOnce(&UiEngine)) {
         self.engine.with_value(|e| {
             if let Some(e) = e {
                 f(e)
@@ -403,7 +514,7 @@ impl VoiceCtl {
 
     /// Join and turn the camera on once connected (DM video calls).
     pub fn join_with_video(&self, ctx: &AppCtx, guild: Option<GuildId>, channel: ChannelId) {
-        self.video_on_join.set(true);
+        self.video_on_join.set(self.caps.get_untracked().video);
         self.join(ctx, guild, channel);
     }
 
@@ -414,6 +525,9 @@ impl VoiceCtl {
         }
         self.with_engine(|e| e.leave());
         self.reset_session_state();
+        if self.engine_swap_pending.get_untracked() {
+            self.reselect_engine(ctx);
+        }
     }
 
     fn reset_session_state(&self) {
@@ -536,7 +650,7 @@ impl VoiceCtl {
             self.send_media_flags(ctx, Some(false), None);
             return;
         }
-        if !self.is_joined() {
+        if !self.is_joined() || !self.caps.get_untracked().video {
             return;
         }
         self.send_media_flags(ctx, Some(true), None);
@@ -547,7 +661,7 @@ impl VoiceCtl {
 
     /// Start Go Live (call from a click: `getDisplayMedia` needs a gesture).
     pub fn start_screen(&self, ctx: &AppCtx, with_audio: bool) {
-        if !self.is_joined() {
+        if !self.is_joined() || !self.caps.get_untracked().screen_share {
             return;
         }
         if self.screen_on.get_untracked() {
@@ -645,6 +759,9 @@ impl VoiceCtl {
             let (vol, sink) = self
                 .prefs
                 .with_untracked(|p| (sound.volume * p.soundboard_volume, p.output_device.clone()));
+            // The native engine's device ids mean nothing to the webview.
+            let sink =
+                sink.filter(|_| self.engine_kind.get_untracked() != Some(EngineKind::Native));
             dom::preview_clip(&url, vol, sink.as_deref());
         }
     }
@@ -1058,8 +1175,8 @@ impl VoiceCtl {
                 let opts = JoinOptions::from_ready(info, self.me.get_untracked());
                 // A (re)join restarts the media session: local captures end.
                 // The camera can be restarted; screen capture needs a gesture.
-                let restart_video =
-                    self.camera_on.get_untracked() || self.video_on_join.get_untracked();
+                let restart_video = self.caps.get_untracked().video
+                    && (self.camera_on.get_untracked() || self.video_on_join.get_untracked());
                 let was_streaming = self.screen_on.get_untracked()
                     || self.pending.get_untracked() == Some(TrackKind::ScreenVideo);
                 self.video_on_join.set(false);
@@ -1079,6 +1196,7 @@ impl VoiceCtl {
                 if was_streaming && let Some(ctx) = self.ctx.get_value() {
                     self.send_media_flags(&ctx, None, Some(false));
                 }
+                self.warn_audio();
                 if restart_video {
                     // `self_video` is sent once the camera track is live.
                     self.pending.set(Some(TrackKind::Video));
@@ -1099,6 +1217,11 @@ impl VoiceCtl {
                 self.leaving.set(false);
                 if kicked && let Some(ctx) = self.ctx.get_value() {
                     ctx.toaster.info(crate::t!("voice.disconnected"));
+                }
+                if self.engine_swap_pending.get_untracked()
+                    && let Some(ctx) = self.ctx.get_value()
+                {
+                    self.reselect_engine(&ctx);
                 }
             }
             Event::SoundboardPlay {

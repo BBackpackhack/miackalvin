@@ -16,7 +16,18 @@ custom-protocol = ["tauri/custom-protocol"]
 # Headless in-process self-test (see `scripts/self-test.sh`). Never enabled for
 # release bundles; even when compiled in it stays inert unless
 # `MIACKALVIN_SELF_TEST=1` is set.
-self-test = ["custom-protocol", "dep:x11rb"]
+self-test = ["custom-protocol", "dep:x11rb", "dep:tungstenite", "dep:ureq"]
+
+[[bin]]
+name = "miackalvin-desktop"
+path = "src/main.rs"
+
+# Self-test helper: a second voice participant (native engine, in-memory tone)
+# talking to a real server's SFU. Driven by `scripts/self-test.sh`.
+[[bin]]
+name = "miackalvin-voice-peer"
+path = "src/bin/voice_peer.rs"
+required-features = ["self-test"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -35,6 +46,16 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"
 log = "0.4"
+base64 = "0.22"
+futures-util = "0.3"
+# Native audio engine (str0m WebRTC + cpal + Opus + RNNoise), used when the
+# webview has no WebRTC (e.g. Arch's WebKitGTK) or when the user prefers it.
+miackalvin-proto = { path = "../../crates/proto" }
+miackalvin-voice-api = { path = "../../crates/voice-api" }
+miackalvin-voice-native = { path = "../../crates/voice-native" }
+# self-test only (voice peer helper): REST + gateway client for a local server.
+tungstenite = { version = "0.26", optional = true }
+ureq = { version = "3", optional = true, default-features = false, features = ["json"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "2", features = ["v2_40"] }

@@ -157,6 +157,8 @@ fn use_tiles(channel: ChannelId) -> Memo<Vec<TileKey>> {
         });
         let camera = ctx.voice.camera_on.get();
         let screen = ctx.voice.screen_on.get();
+        // The native engine receives no video: everyone is an avatar tile.
+        let can_video = ctx.voice.caps.get().video;
         let infos = ctx.voice.remote_tracks.with(|remote| {
             let mut infos = vec![];
             for (u, name, video, streaming) in people {
@@ -164,7 +166,7 @@ fn use_tiles(channel: ChannelId) -> Memo<Vec<TileKey>> {
                 let has_video = if is_me {
                     camera
                 } else {
-                    video && remote.contains(&(u, TrackKind::Video))
+                    can_video && video && remote.contains(&(u, TrackKind::Video))
                 };
                 if streaming || (is_me && screen) {
                     infos.push(TileInfo {
@@ -369,9 +371,11 @@ fn CallLobby(channel: ChannelId) -> impl IntoView {
                     {if stage { t!("voice.stage.join") } else { t!("voice.join") }}
                 </Button>
                 {(!stage).then(|| view! {
-                    <Button size=Size::Lg variant=Variant::Secondary icon=IconName::Video disabled=disabled on_click=move |_| ctx.voice.join_with_video(&ctx, guild, channel)>
-                        {t!("voice.join_video")}
-                    </Button>
+                    <Show when=move || ctx.voice.caps.get().video>
+                        <Button size=Size::Lg variant=Variant::Secondary icon=IconName::Video disabled=disabled on_click=move |_| ctx.voice.join_with_video(&ctx, guild, channel)>
+                            {t!("voice.join_video")}
+                        </Button>
+                    </Show>
                 })}
             </div>
             {move || (!can_connect()).then(|| view! { <p class="faint">{t!("voice.lobby.no_permission")}</p> })}

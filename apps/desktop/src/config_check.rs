@@ -28,7 +28,41 @@ const COMMANDS: &[&str] = &[
     "open_external",
     "set_tray_status",
     "deep_link_take",
+    "voice_capabilities",
+    "voice_join",
+    "voice_leave",
+    "voice_signal",
+    "voice_set_mute",
+    "voice_set_deaf",
+    "voice_set_input_mode",
+    "voice_set_ptt",
+    "voice_set_vad_threshold",
+    "voice_set_noise_suppression",
+    "voice_apply_settings",
+    "voice_set_input_device",
+    "voice_set_output_device",
+    "voice_refresh_devices",
+    "voice_set_user_volume",
+    "voice_set_output_volume",
+    "voice_play_clip",
+    "voice_stats",
 ];
+
+/// Every command must be registered in `main.rs` (a granted permission for a
+/// command that isn't registered, or vice versa, is a silent breakage).
+#[test]
+fn every_listed_command_is_registered() {
+    let main = read("src/main.rs");
+    for cmd in COMMANDS {
+        assert!(
+            main.contains(&format!(" {cmd},"))
+                || main.contains(&format!("::{cmd},"))
+                || main.contains(&format!("::{cmd}\n"))
+                || main.contains(&format!(" {cmd}\n")),
+            "{cmd} is not in generate_handler!"
+        );
+    }
+}
 
 /// `permissions/commands.toml`: identifier → allowed commands.
 fn app_permissions() -> BTreeMap<String, Vec<String>> {
