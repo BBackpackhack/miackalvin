@@ -50,9 +50,9 @@ base64 = "0.22"
 futures-util = "0.3"
 # Native audio engine (str0m WebRTC + cpal + Opus + RNNoise), used when the
 # webview has no WebRTC (e.g. Arch's WebKitGTK) or when the user prefers it.
-miackalvin-proto = { path = "../../crates/proto" }
-miackalvin-voice-api = { path = "../../crates/voice-api" }
-miackalvin-voice-native = { path = "../../crates/voice-native" }
+miackalvin-proto = { path = "../../crates/proto", version = "0.1.0" }
+miackalvin-voice-api = { path = "../../crates/voice-api", version = "0.1.0" }
+miackalvin-voice-native = { path = "../../crates/voice-native", version = "0.1.0" }
 # self-test only (voice peer helper): REST + gateway client for a local server.
 tungstenite = { version = "0.26", optional = true }
 ureq = { version = "3", optional = true, default-features = false, features = ["json"] }

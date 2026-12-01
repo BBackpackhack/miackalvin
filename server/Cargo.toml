@@ -72,7 +72,7 @@ webp-animation = { version = "0.10", default-features = false, features = ["stat
 [dev-dependencies]
 reqwest = { workspace = true, features = ["multipart"] }
 miackalvin-voice-api.workspace = true
-miackalvin-voice-native = { path = "../crates/voice-native", default-features = false }
+miackalvin-voice-native = { path = "../crates/voice-native", version = "0.1.0", default-features = false }
 tokio-tungstenite = "0.26"
 # Software WebAuthn authenticator in the passkey tests.
 p256 = { version = "0.13", features = ["ecdsa"] }
