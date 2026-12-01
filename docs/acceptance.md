@@ -26,7 +26,7 @@ Layers:
 | 13 | Audit log | S | moderation | ✅ |
 | 14 | Messages: send/edit/delete/bulk, replies, mentions, history pagination | S, C, E | spine, messages | ✅ |
 | 15 | Slow mode, permission-filtered fan-out | S | messages | ✅ |
-| 16 | Markdown rendering (safe AST), code highlighting | L, E | `crates/markdown` | ❌ markdown crate blocked (interim renderer shows raw markdown) |
+| 16 | Markdown rendering (safe AST), code highlighting | L, E | `crates/markdown` | ✅ AST parser + DOM renderer (property-tested round trip, browser-verified) |
 | 17 | Rich text composer (shortcuts, toolbar, autocomplete) | E | ui composer | ✅ (browser-verified by workstream) |
 | 18 | Attachments (sniffing, EXIF strip, thumbnails), voice messages | S, E | uploads, messages | ✅ |
 | 19 | Link embeds (SSRF-safe) | S, L | embeds, `media::fetch` | ✅ |
