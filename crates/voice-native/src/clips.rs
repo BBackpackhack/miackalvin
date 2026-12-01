@@ -10,6 +10,9 @@ pub const MAX_CLIP_BYTES: usize = 8 * 1024 * 1024;
 /// Truncate decoded clips to this many seconds.
 pub const MAX_CLIP_SECS: usize = 30;
 const MAX_SAMPLES: usize = SAMPLE_RATE as usize * MAX_CLIP_SECS;
+/// Sample rates accepted from a clip's header.
+const MIN_RATE: u32 = 8_000;
+const MAX_RATE: u32 = 192_000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ClipError {
@@ -107,6 +110,12 @@ fn decode_symphonia(bytes: &[u8]) -> Result<Vec<f32>, ClipError> {
         .ok_or_else(|| ClipError::Decode("no audio track".into()))?;
     let track_id = track.id;
     let rate = track.codec_params.sample_rate.unwrap_or(SAMPLE_RATE);
+    // The decode budget below scales with the declared rate, so a header
+    // claiming billions of Hz would let a tiny, highly compressible file
+    // decode to gigabytes.
+    if !(MIN_RATE..=MAX_RATE).contains(&rate) {
+        return Err(ClipError::Decode(format!("unsupported sample rate {rate}")));
+    }
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(err)?;
@@ -204,6 +213,14 @@ mod tests {
         let pcm = decode(&wav).unwrap();
         // 1 s at 24 kHz → ~1 s at 48 kHz
         assert!((pcm.len() as i64 - 48_000).abs() < 10, "{}", pcm.len());
+        // Audit 2026-12 (VOICE-01): absurd header rates are refused rather
+        // than scaling the decode budget.
+        for rate in [1, 1_000_000_000] {
+            assert!(matches!(
+                decode(&encode_wav(&tone[..100], rate)),
+                Err(ClipError::Decode(_))
+            ));
+        }
         assert!((rms_db(&pcm) + 9.0).abs() < 1.0, "{}", rms_db(&pcm));
     }
 
