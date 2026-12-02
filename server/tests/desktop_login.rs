@@ -1,4 +1,5 @@
 //! Desktop sign-in through the system browser (PKCE + typed user code).
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod common;
 

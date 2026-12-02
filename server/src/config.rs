@@ -33,6 +33,10 @@ pub struct ServerConfig {
     pub web_root: Option<PathBuf>,
     /// Honour `X-Forwarded-For` (only enable behind a trusted reverse proxy).
     pub trust_proxy: bool,
+    /// With `trust_proxy`: read the client IP from this single-value header
+    /// (e.g. `cf-connecting-ip` behind Cloudflare) instead of the rightmost
+    /// `X-Forwarded-For` entry.
+    pub client_ip_header: Option<String>,
     /// Additional allowed CORS origins (desktop app uses `tauri://localhost`).
     pub cors_origins: Vec<String>,
     /// Prometheus metrics listener (keep private).
@@ -46,6 +50,7 @@ impl Default for ServerConfig {
             public_url: "http://localhost:8080".into(),
             web_root: None,
             trust_proxy: false,
+            client_ip_header: None,
             cors_origins: vec![
                 "tauri://localhost".into(),
                 "http://tauri.localhost".into(),

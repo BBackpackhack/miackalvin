@@ -100,12 +100,10 @@ impl FromRequestParts<AppState> for ClientIp {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         if state.config.server.trust_proxy
-            && let Some(ip) = parts
-                .headers
-                .get("x-forwarded-for")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.split(',').next())
-                .and_then(|v| v.trim().parse().ok())
+            && let Some(ip) = proxied_ip(
+                &parts.headers,
+                state.config.server.client_ip_header.as_deref(),
+            )
         {
             return Ok(ClientIp(ip));
         }
@@ -116,6 +114,26 @@ impl FromRequestParts<AppState> for ClientIp {
             .unwrap_or(IpAddr::from([127, 0, 0, 1]));
         Ok(ClientIp(ip))
     }
+}
+
+/// Client IP as reported by a trusted reverse proxy. With `header` set (e.g.
+/// Cloudflare's `cf-connecting-ip`) that single-value header is used.
+/// Otherwise the **rightmost** `X-Forwarded-For` entry: proxies append the
+/// address they received the request from, so the leftmost entries are
+/// whatever the client sent and must never be trusted.
+pub(crate) fn proxied_ip(headers: &axum::http::HeaderMap, header: Option<&str>) -> Option<IpAddr> {
+    if let Some(h) = header {
+        return headers.get(h)?.to_str().ok()?.trim().parse().ok();
+    }
+    headers
+        .get("x-forwarded-for")?
+        .to_str()
+        .ok()?
+        .rsplit(',')
+        .next()?
+        .trim()
+        .parse()
+        .ok()
 }
 
 /// JSON body extractor that maps rejections to our error envelope.
@@ -173,4 +191,27 @@ where
 /// `204 No Content`.
 pub fn no_content() -> axum::http::StatusCode {
     axum::http::StatusCode::NO_CONTENT
+}
+
+#[cfg(test)]
+mod client_ip_tests {
+    use super::proxied_ip;
+    use axum::http::HeaderMap;
+
+    #[test]
+    fn spoofed_forwarded_for_is_ignored() {
+        let mut h = HeaderMap::new();
+        // client sent "1.2.3.4", the proxy appended the real peer 203.0.113.9
+        h.insert("x-forwarded-for", "1.2.3.4, 203.0.113.9".parse().unwrap());
+        assert_eq!(proxied_ip(&h, None), Some("203.0.113.9".parse().unwrap()));
+        h.insert("cf-connecting-ip", "198.51.100.7".parse().unwrap());
+        assert_eq!(
+            proxied_ip(&h, Some("cf-connecting-ip")),
+            Some("198.51.100.7".parse().unwrap())
+        );
+        assert_eq!(
+            proxied_ip(&HeaderMap::new(), Some("cf-connecting-ip")),
+            None
+        );
+    }
 }
