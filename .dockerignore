@@ -1,0 +1,10 @@
+target/
+**/target/
+.claude/
+.git/
+apps/ui/dist/
+apps/desktop/gen/
+node_modules/
+.playwright-mcp/
+data/
+*.db
