@@ -51,6 +51,8 @@ const COMMANDS: &[&str] = &[
     "voice_set_output_volume",
     "voice_play_clip",
     "voice_stats",
+    "voice_mic_test_start",
+    "voice_mic_test_stop",
 ];
 
 /// Every command must be registered in `main.rs` (a granted permission for a

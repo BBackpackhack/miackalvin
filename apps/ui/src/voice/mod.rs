@@ -233,6 +233,10 @@ impl VoiceCtl {
     }
 
     /// Voice runs on the desktop shell's native (audio-only) engine (tracked).
+    pub fn is_native_untracked(&self) -> bool {
+        self.engine_kind.get_untracked() == Some(EngineKind::Native)
+    }
+
     pub fn is_native(&self) -> bool {
         self.engine_kind.get() == Some(EngineKind::Native)
     }

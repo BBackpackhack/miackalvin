@@ -188,12 +188,46 @@ fn EngineSettings() -> impl IntoView {
     }
 }
 
+/// "Let's check" source: the webview's microphone, or — when voice runs on
+/// the desktop's native engine — the native audio path a call would use.
+enum Mic {
+    Web(dom::MicMonitor),
+    Native(crate::voice::native::NativeMicMonitor),
+}
+
+impl Mic {
+    async fn start(
+        native: bool,
+        p: &crate::logic::voice_settings::VoicePrefs,
+    ) -> Result<Self, String> {
+        if native {
+            crate::voice::native::NativeMicMonitor::start(p)
+                .await
+                .map(Mic::Native)
+        } else {
+            dom::MicMonitor::start(p).await.map(Mic::Web)
+        }
+    }
+    fn level_db(&self) -> f32 {
+        match self {
+            Mic::Web(m) => m.level_db(),
+            Mic::Native(m) => m.level_db(),
+        }
+    }
+    fn set_loopback(&self, v: f32) {
+        match self {
+            Mic::Web(m) => m.set_loopback(v),
+            Mic::Native(m) => m.set_loopback(v),
+        }
+    }
+}
+
 /// Sensitivity slider on top of a live level meter + "Let's check".
 #[component]
 fn MicCheck() -> impl IntoView {
     let ctx = use_app();
     let prefs = ctx.voice.prefs;
-    let monitor = StoredValue::new_local(None::<dom::MicMonitor>);
+    let monitor = StoredValue::new_local(None::<Mic>);
     let testing = RwSignal::new(false);
     let starting = RwSignal::new(false);
     let local_level = RwSignal::new(-100.0f32);
@@ -216,8 +250,9 @@ fn MicCheck() -> impl IntoView {
         }
         starting.set(true);
         let p = prefs.get_untracked();
+        let native = ctx.voice.is_native_untracked();
         leptos::task::spawn_local(async move {
-            let res = dom::MicMonitor::start(&p).await;
+            let res = Mic::start(native, &p).await;
             let _ = starting.try_set(false);
             match res {
                 Ok(m) => {

@@ -24,11 +24,13 @@ pub mod clips;
 #[cfg(feature = "cpal")]
 pub mod cpal_backend;
 pub mod jitter;
+pub mod mic_test;
 pub mod peer;
 mod worker;
 
 pub use audio::{AudioBackend, AudioSink, AudioSource, MemoryAudio, NullAudio};
 pub use miackalvin_voice_api as api;
+pub use mic_test::{MicTest, MicTestOptions};
 
 use miackalvin_voice_api::{
     AudioSettings, Capabilities, EngineEvent, EngineEventSender, EngineEvents, InputMode,

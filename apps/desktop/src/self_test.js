@@ -284,6 +284,16 @@
     await expectErr('voice ipc: output volume out of range rejected', 'voice_set_output_volume', { volume: 5 }, /between 0 and 2/);
     await expectErr('voice ipc: negative user volume rejected', 'voice_set_user_volume', { user_id: ZERO, volume: -1 }, /between 0 and 2/);
     await expectErr('voice ipc: malformed user id rejected', 'voice_set_user_volume', { user_id: 'nope', volume: 1 });
+    // Settings "Let's check" on the native path: levels stream until stopped.
+    await listen('voice-mic-level');
+    await expectOk('voice ipc: mic test starts', 'voice_mic_test_start', { input_device: null, output_device: null, loopback: true, noise_suppression: true, output_volume: 1 });
+    {
+      const got = await waitFor(() => (events['voice-mic-level'] || []).length >= 2, 3000);
+      const lv = (events['voice-mic-level'] || []).slice(0, 3);
+      check('voice ipc: mic test streams finite levels', got && lv.every((v) => typeof v === 'number' && v >= -100 && v <= 0), lv);
+    }
+    await expectOk('voice ipc: mic test stops', 'voice_mic_test_stop', {});
+    await expectErr('voice ipc: mic test rejects an out-of-range volume', 'voice_mic_test_start', { input_device: null, output_device: null, loopback: false, noise_suppression: false, output_volume: 9 }, /between 0 and 2/);
     await expectErr('voice ipc: control characters in a device id rejected', 'voice_set_input_device', { device_id: 'a\nb' }, /invalid device id/);
     await expectErr('voice ipc: VAD threshold out of range rejected', 'voice_set_vad_threshold', { threshold_db: 20 }, /threshold/);
     await expectErr('voice ipc: clip over 1 MiB rejected', 'voice_play_clip', { bytes: 'A'.repeat(1400000), volume: 1 }, /too large/);

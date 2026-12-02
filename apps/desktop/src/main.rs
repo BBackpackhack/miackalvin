@@ -254,7 +254,8 @@ fn main() {
                 voice::voice_set_ptt, voice::voice_set_vad_threshold, voice::voice_set_noise_suppression,
                 voice::voice_apply_settings, voice::voice_set_input_device, voice::voice_set_output_device,
                 voice::voice_refresh_devices, voice::voice_set_user_volume, voice::voice_set_output_volume,
-                voice::voice_play_clip, voice::voice_stats
+                voice::voice_play_clip, voice::voice_stats,
+                voice::voice_mic_test_start, voice::voice_mic_test_stop
                 $($extra)*
             ]
         };

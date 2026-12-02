@@ -47,6 +47,8 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 
 /// Tauri event carrying one serialized [`EngineEvent`].
 pub const VOICE_EVENT: &str = "voice-event";
+/// Microphone-test level (dBFS, `f32`) for the Voice & Video settings meter.
+pub const MIC_LEVEL_EVENT: &str = "voice-mic-level";
 /// Only the main window drives voice.
 const MAIN: &str = "main";
 
@@ -378,6 +380,7 @@ pub struct VoiceHost {
     backend: Arc<HostBackend>,
     engine: Mutex<Option<Arc<NativeEngine>>>,
     clips: AtomicU64,
+    mic_test: Mutex<Option<miackalvin_voice_native::MicTest>>,
 }
 
 /// `voice_capabilities` answer.
@@ -404,6 +407,7 @@ impl VoiceHost {
             backend: Arc::new(backend),
             engine: Mutex::new(None),
             clips: AtomicU64::new(0),
+            mic_test: Mutex::new(None),
         }
     }
 
@@ -601,6 +605,46 @@ pub fn voice_play_clip(
     let clip = decode_clip(&bytes)?;
     with_engine(&app, &host, |e| e.play_clip(clip, v))?;
     host.clips.fetch_add(1, Ordering::Relaxed);
+    Ok(())
+}
+
+/// Start the settings-page microphone test through the native engine's audio
+/// path (replacing a running one). Levels arrive as [`MIC_LEVEL_EVENT`]s.
+#[tauri::command(rename_all = "snake_case")]
+pub fn voice_mic_test_start(
+    app: AppHandle,
+    host: Host<'_>,
+    input_device: Option<String>,
+    output_device: Option<String>,
+    loopback: bool,
+    noise_suppression: bool,
+    output_volume: f32,
+) -> Result<(), String> {
+    let opts = miackalvin_voice_native::MicTestOptions {
+        input_device: check_device(input_device)?,
+        output_device: check_device(output_device)?,
+        loopback,
+        noise_suppression,
+        output_volume: check_gain("output_volume", output_volume)?,
+    };
+    let mut slot = host.mic_test.lock().map_err(|_| "mic test lock poisoned")?;
+    slot.take(); // stop the previous test first (releases the devices)
+    let backend: Arc<dyn AudioBackend> = host.backend.clone();
+    let emitter = app.clone();
+    let test = miackalvin_voice_native::MicTest::start(backend, opts, move |db| {
+        let _ = emitter.emit_to(MAIN, MIC_LEVEL_EVENT, db);
+    })
+    .map_err(|e| e.to_string())?;
+    *slot = Some(test);
+    Ok(())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn voice_mic_test_stop(host: Host<'_>) -> Result<(), String> {
+    host.mic_test
+        .lock()
+        .map_err(|_| "mic test lock poisoned")?
+        .take();
     Ok(())
 }
 

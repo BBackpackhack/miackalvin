@@ -61,14 +61,14 @@ struct Session {
 }
 
 /// Wrapper over nnnoiseless (480-sample frames, i16-scaled floats).
-struct Denoiser {
+pub(crate) struct Denoiser {
     state: Box<nnnoiseless::DenoiseState<'static>>,
     scratch_in: Vec<f32>,
     scratch_out: Vec<f32>,
 }
 
 impl Denoiser {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             state: nnnoiseless::DenoiseState::new(),
             scratch_in: vec![0.0; nnnoiseless::FRAME_SIZE],
@@ -76,7 +76,7 @@ impl Denoiser {
         }
     }
 
-    fn process(&mut self, frame: &mut [f32]) {
+    pub(crate) fn process(&mut self, frame: &mut [f32]) {
         for chunk in frame.chunks_mut(nnnoiseless::FRAME_SIZE) {
             if chunk.len() != nnnoiseless::FRAME_SIZE {
                 continue;

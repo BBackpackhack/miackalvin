@@ -42,6 +42,8 @@
     "allow-voice-set-user-volume",
     "allow-voice-set-output-volume",
     "allow-voice-play-clip",
-    "allow-voice-stats"
+    "allow-voice-stats",
+    "allow-voice-mic-test-start",
+    "allow-voice-mic-test-stop"
   ]
 }

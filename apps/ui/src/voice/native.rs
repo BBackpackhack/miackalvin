@@ -369,3 +369,73 @@ mod tests {
         assert_eq!(s.packets_received, 7);
     }
 }
+
+// ── microphone test (Voice & Video settings) ──────────────────────────────
+
+/// Shell event carrying the native mic-test level (dBFS).
+pub const MIC_LEVEL_EVENT: &str = "voice-mic-level";
+
+thread_local! {
+    static MIC_LEVEL: std::cell::Cell<f32> = const { std::cell::Cell::new(-100.0) };
+    static MIC_LISTENING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// "Let's check" through the desktop shell's native audio path, so the meter
+/// and loopback reflect what a native-engine call actually sends. Same shape
+/// as the web `MicMonitor`; dropping it stops the test.
+pub struct NativeMicMonitor {
+    prefs: crate::logic::voice_settings::VoicePrefs,
+}
+
+impl NativeMicMonitor {
+    fn args(p: &crate::logic::voice_settings::VoicePrefs, volume: f32) -> serde_json::Value {
+        serde_json::json!({
+            "input_device": p.input_device,
+            "output_device": p.output_device,
+            "loopback": true,
+            "noise_suppression": p.noise_suppression,
+            "output_volume": volume,
+        })
+    }
+
+    pub async fn start(p: &crate::logic::voice_settings::VoicePrefs) -> Result<Self, String> {
+        if !MIC_LISTENING.with(|l| l.replace(true)) {
+            platform::on_desktop_event(MIC_LEVEL_EVENT, |v| {
+                if let Some(db) = v.as_f64() {
+                    MIC_LEVEL.with(|l| l.set(db as f32));
+                }
+            });
+        }
+        MIC_LEVEL.with(|l| l.set(-100.0));
+        let (tx, rx) = futures::channel::oneshot::channel();
+        platform::desktop_invoke(
+            "voice_mic_test_start",
+            Self::args(p, p.output_volume),
+            move |r| {
+                let _ = tx.send(r);
+            },
+        );
+        rx.await.map_err(|_| "cancelled".to_string())??;
+        Ok(Self { prefs: p.clone() })
+    }
+
+    pub fn level_db(&self) -> f32 {
+        MIC_LEVEL.with(|l| l.get())
+    }
+
+    /// Loopback volume: restarts the native test with the new gain.
+    pub fn set_loopback(&self, volume: f32) {
+        let v = if volume.is_finite() {
+            volume.clamp(0.0, 2.0)
+        } else {
+            1.0
+        };
+        platform::desktop_invoke("voice_mic_test_start", Self::args(&self.prefs, v), |_| {});
+    }
+}
+
+impl Drop for NativeMicMonitor {
+    fn drop(&mut self) {
+        platform::desktop_invoke("voice_mic_test_stop", serde_json::json!({}), |_| {});
+    }
+}

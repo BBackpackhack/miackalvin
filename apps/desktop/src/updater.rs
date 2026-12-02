@@ -164,7 +164,10 @@ pub fn channel_endpoint(base: &Url, channel: Channel) -> Result<Url, String> {
     if channel == Channel::Stable || base.host_str() != Some("github.com") {
         return Ok(base.clone());
     }
-    let segs: Vec<&str> = base.path_segments().map(Iterator::collect).unwrap_or_default();
+    let segs: Vec<&str> = base
+        .path_segments()
+        .map(Iterator::collect)
+        .unwrap_or_default();
     match segs.as_slice() {
         [owner, repo, "releases", "latest", "download", file] => {
             let mut u = base.clone();
@@ -275,11 +278,7 @@ impl Updates {
         };
         #[cfg(feature = "self-test")]
         let endpoint = endpoint.filter(|_| crate::self_test::updates_allowed());
-        let prefs_path = app
-            .path()
-            .app_config_dir()
-            .ok()
-            .map(|d| d.join(PREFS_FILE));
+        let prefs_path = app.path().app_config_dir().ok().map(|d| d.join(PREFS_FILE));
         let prefs = prefs_path
             .as_ref()
             .and_then(|p| std::fs::read_to_string(p).ok())
@@ -422,7 +421,8 @@ impl Updates {
                         n
                     }),
                     date: update.date.and_then(|d| {
-                        d.format(&time::format_description::well_known::Rfc3339).ok()
+                        d.format(&time::format_description::well_known::Rfc3339)
+                            .ok()
                     }),
                     channel,
                 };
@@ -633,8 +633,14 @@ mod tests {
         use Channel::*;
         assert!(should_offer(&v("0.1.0"), &v("0.2.0"), Stable));
         assert!(should_offer(&v("0.1.0"), &v("0.1.1"), Beta));
-        assert!(!should_offer(&v("0.2.0"), &v("0.2.0"), Stable), "same version");
-        assert!(!should_offer(&v("0.2.0"), &v("0.1.9"), Beta), "never downgrade");
+        assert!(
+            !should_offer(&v("0.2.0"), &v("0.2.0"), Stable),
+            "same version"
+        );
+        assert!(
+            !should_offer(&v("0.2.0"), &v("0.1.9"), Beta),
+            "never downgrade"
+        );
         assert!(!should_offer(&v("0.1.0"), &v("0.2.0-beta.1"), Stable));
         assert!(should_offer(&v("0.1.0"), &v("0.2.0-beta.1"), Beta));
         assert!(should_offer(&v("0.2.0-beta.1"), &v("0.2.0-beta.2"), Beta));
@@ -642,7 +648,10 @@ mod tests {
         assert!(should_offer(&v("0.2.0-beta.2"), &v("0.2.0"), Stable));
         // …but no older stable one
         assert!(!should_offer(&v("0.2.0-beta.2"), &v("0.1.9"), Stable));
-        assert!(should_offer(&v("1.9.0"), &v("1.10.0"), Stable), "numeric, not lexical");
+        assert!(
+            should_offer(&v("1.9.0"), &v("1.10.0"), Stable),
+            "numeric, not lexical"
+        );
     }
 
     #[test]
@@ -664,11 +673,15 @@ mod tests {
             channel_endpoint(&templ, Channel::Beta).unwrap().as_str(),
             "https://updates.example.org/beta/latest.json"
         );
-        let q = Url::parse("https://u.example.org/latest.json?ch={{channel}}&v={{current_version}}")
-            .unwrap();
+        let q =
+            Url::parse("https://u.example.org/latest.json?ch={{channel}}&v={{current_version}}")
+                .unwrap();
         let beta = channel_endpoint(&q, Channel::Beta).unwrap();
         assert!(beta.as_str().contains("ch=beta"), "{beta}");
-        assert!(beta.as_str().contains("{{current_version}}"), "plugin variables are kept");
+        assert!(
+            beta.as_str().contains("{{current_version}}"),
+            "plugin variables are kept"
+        );
         let other = Url::parse("https://u.example.org/latest.json").unwrap();
         assert_eq!(channel_endpoint(&other, Channel::Beta).unwrap(), other);
         let odd = Url::parse("https://github.com/acme/miackalvin/releases/download/v1/latest.json")
@@ -680,7 +693,9 @@ mod tests {
     fn placeholder_detection() {
         assert!(pubkey_is_valid(REAL_PUBKEY));
         assert!(!pubkey_is_valid(""));
-        assert!(!pubkey_is_valid("REPLACE_WITH_MINISIGN_PUBLIC_KEY (tauri signer generate)"));
+        assert!(!pubkey_is_valid(
+            "REPLACE_WITH_MINISIGN_PUBLIC_KEY (tauri signer generate)"
+        ));
         // valid base64 but not a minisign key
         assert!(!pubkey_is_valid("aGVsbG8gd29ybGQ="));
         // a minisign *secret* key box is not a public key
@@ -703,9 +718,7 @@ mod tests {
 
     #[test]
     fn configuration_gate() {
-        let cfg = |pubkey: &str, endpoint: &str| {
-            serde_json::json!({ "pubkey": pubkey, "endpoints": [endpoint] })
-        };
+        let cfg = |pubkey: &str, endpoint: &str| serde_json::json!({ "pubkey": pubkey, "endpoints": [endpoint] });
         let good = "https://github.com/acme/miackalvin/releases/latest/download/latest.json";
         assert!(configured_endpoint(Some(&cfg(REAL_PUBKEY, good))).is_ok());
         assert!(configured_endpoint(None).is_err());
@@ -718,8 +731,10 @@ mod tests {
         .unwrap_err();
         assert!(e.contains("placeholder repository"), "{e}");
         assert!(
-            configured_endpoint(Some(&serde_json::json!({ "pubkey": REAL_PUBKEY, "endpoints": [] })))
-                .is_err()
+            configured_endpoint(Some(
+                &serde_json::json!({ "pubkey": REAL_PUBKEY, "endpoints": [] })
+            ))
+            .is_err()
         );
     }
 

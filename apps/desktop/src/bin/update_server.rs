@@ -57,12 +57,7 @@ fn artifact(label: &str, len: usize) -> Vec<u8> {
     out
 }
 
-fn sign(
-    kp: &minisign::KeyPair,
-    data: &[u8],
-    file: &str,
-    version: &str,
-) -> Result<String, String> {
+fn sign(kp: &minisign::KeyPair, data: &[u8], file: &str, version: &str) -> Result<String, String> {
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|e| e.to_string())?

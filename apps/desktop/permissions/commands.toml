@@ -158,3 +158,13 @@ commands.allow = ["voice_play_clip"]
 identifier = "allow-voice-stats"
 description = "Native voice engine: connection and audio statistics"
 commands.allow = ["voice_stats"]
+
+[[permission]]
+identifier = "allow-voice-mic-test-start"
+description = "Native voice engine: start the settings microphone test (level meter / loopback)"
+commands.allow = ["voice_mic_test_start"]
+
+[[permission]]
+identifier = "allow-voice-mic-test-stop"
+description = "Native voice engine: stop the settings microphone test"
+commands.allow = ["voice_mic_test_stop"]

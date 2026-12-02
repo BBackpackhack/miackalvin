@@ -138,7 +138,8 @@ pub fn timestamp(unix: i64, style: char) -> AnyView {
             tick.track();
             format(unix, style).unwrap_or_default()
         };
-        return view! { <time class="md-timestamp" datetime=iso title=full>{text}</time> }.into_any();
+        return view! { <time class="md-timestamp" datetime=iso title=full>{text}</time> }
+            .into_any();
     }
     let text = format(unix, style);
     view! { <time class="md-timestamp" datetime=iso title=full>{text}</time> }.into_any()
