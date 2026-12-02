@@ -2008,4 +2008,30 @@ pub const EN: super::Table = &[
         "update.disabled",
         "Automatic updates aren't available in this build. Install new versions from the project's releases.",
     ),
+    // ── desktop sign-in through the browser ──
+    ("dl.title", "Sign in to the desktop app"),
+    (
+        "dl.body",
+        "Miackalvin on \u{201c}{device}\u{201d} wants to sign in to your account.",
+    ),
+    (
+        "dl.warning",
+        "Only continue if you just clicked \u{201c}Sign in with your browser\u{201d} in the app yourself. Type the code the app is showing.",
+    ),
+    ("dl.code", "Code shown in the app"),
+    ("dl.approve", "Sign in the app"),
+    (
+        "dl.done",
+        "Done — switch back to the Miackalvin app. If it didn't open, allow your browser to open Miackalvin links.",
+    ),
+    ("auth.browser.sign_in", "Sign in with your browser"),
+    (
+        "auth.browser.hint",
+        "Use a passkey or any sign-in method in your web browser.",
+    ),
+    (
+        "auth.browser.code",
+        "Your browser opened. Enter this code there:",
+    ),
+    ("auth.browser.waiting", "Waiting for your browser…"),
 ];

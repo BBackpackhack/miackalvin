@@ -112,3 +112,10 @@ The `self-test` feature is never enabled for release bundles, and is inert witho
   headless self-test, which has no compositor.
 * **Tray** needs `libayatana-appindicator3` (or `libappindicator3`) at runtime. The unread / mention state is
   drawn into the tray icon because AppIndicator has no tooltips.
+
+## Passkeys in the desktop app
+
+WebAuthn is bound to the instance's web origin, which the app's webview isn't on, so the desktop app signs in **through the system browser**:
+1. "Sign in with your browser" starts a request with a PKCE challenge and opens the instance's `/desktop-login` page.
+2. In the browser you sign in however you like (passkeys included), then type the code the app shows. This stops a phished link from being approved blindly.
+3. The browser hands a one-time code back through `miackalvin://auth?…`. The app redeems it together with its PKCE verifier, so another app catching the link can't use it.

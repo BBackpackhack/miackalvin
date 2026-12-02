@@ -366,6 +366,39 @@ fn LoginStep(st: AuthState) -> impl IntoView {
     let username = RwSignal::new(String::new());
     let password = RwSignal::new(String::new());
     let passkey_pending = RwSignal::new(false);
+    let browser_code = RwSignal::new(None::<String>);
+    let browser_sign_in = move || {
+        if st.busy.get_untracked() {
+            return;
+        }
+        st.busy.set(true);
+        st.error.set(None);
+        let base = st.base.get_untracked();
+        leptos::task::spawn_local(async move {
+            let done: Box<dyn FnOnce(Result<AuthResponse, String>)> = Box::new(move |r| {
+                let _ = browser_code.try_set(None);
+                match r {
+                    Ok(auth) => finish(ctx, st, auth),
+                    Err(e) => {
+                        let _ = st.busy.try_set(false);
+                        let _ = st.error.try_set(Some(e));
+                    }
+                }
+            });
+            match crate::screens::desktop_login::start(base, device_name(), done).await {
+                Ok(code) => browser_code.set(Some(code)),
+                Err(e) => {
+                    st.busy.set(false);
+                    st.error.set(Some(e));
+                }
+            }
+        });
+    };
+    let cancel_browser = move || {
+        crate::screens::desktop_login::cancel();
+        browser_code.set(None);
+        st.busy.set(false);
+    };
     let submit = move || {
         if st.busy.get_untracked() {
             return;
@@ -427,6 +460,27 @@ fn LoginStep(st: AuthState) -> impl IntoView {
                 >
                     {t!("auth.passkey.sign_in")}
                 </Button>
+            </Show>
+            // Desktop app: passkeys run in the system browser instead.
+            <Show when=move || platform::is_desktop() && !st.passkeys_here()>
+                <Divider label=t!("auth.or").to_string()/>
+                {move || match browser_code.get() {
+                    None => view! {
+                        <Button variant=Variant::Secondary block=true size=Size::Lg icon=IconName::Key
+                            class="passkey-btn" on_click=move |_| browser_sign_in()>
+                            {t!("auth.browser.sign_in")}
+                        </Button>
+                        <p class="auth-hint muted">{t!("auth.browser.hint")}</p>
+                    }.into_any(),
+                    Some(code) => view! {
+                        <div class="browser-signin" role="status">
+                            <p>{t!("auth.browser.code")}</p>
+                            <code class="user-code">{code}</code>
+                            <p class="muted">{t!("auth.browser.waiting")}</p>
+                            <Button variant=Variant::Ghost on_click=move |_| cancel_browser()>{t!("common.cancel")}</Button>
+                        </div>
+                    }.into_any(),
+                }}
             </Show>
             <Show when=can_register>
                 <p class="auth-alt">

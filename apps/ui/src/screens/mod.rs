@@ -22,3 +22,5 @@ pub mod guild_settings;
 pub mod update;
 
 pub use shell::channel_icon as sidebar_icon;
+// desktop sign-in through the system browser
+pub mod desktop_login;

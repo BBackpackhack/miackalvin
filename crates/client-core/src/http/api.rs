@@ -111,6 +111,15 @@ endpoints! {
     fn webauthn_login_finish(req: &WebauthnFinishRequest) -> AuthResponse = Post AUTH_WEBAUTHN_LOGIN_FINISH[] body(req);
     /// The caller's passkeys (oldest first).
     fn passkeys() -> Vec<PasskeyInfo> = Get AUTH_WEBAUTHN_CREDENTIALS[];
+    /// Desktop: start signing in through the system browser.
+    fn desktop_login_start(req: &DesktopLoginStart) -> DesktopLoginStarted = Post AUTH_DESKTOP_START[] body(req);
+    /// Browser: what a desktop sign-in request is for.
+    fn desktop_login_info(request_id: &str) -> DesktopLoginInfo = Get AUTH_DESKTOP_REQUEST[request_id];
+    /// Browser: approve a desktop sign-in with the code the app shows.
+    fn desktop_login_approve(request_id: &str, req: &DesktopLoginApprove) -> DesktopLoginApproved
+        = Post AUTH_DESKTOP_APPROVE[request_id] body(req);
+    /// Desktop: redeem the hand-back code with the PKCE verifier.
+    fn desktop_login_exchange(req: &DesktopLoginExchange) -> AuthResponse = Post AUTH_DESKTOP_EXCHANGE[] body(req);
     fn rename_passkey(id: uuid::Uuid, req: &UpdatePasskeyRequest) -> PasskeyInfo
         = Patch AUTH_WEBAUTHN_CREDENTIAL[id] body(req);
     /// Requires the account password.

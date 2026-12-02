@@ -21,6 +21,7 @@ pub mod error;
 pub mod gateway;
 pub mod http;
 pub mod mentions;
+pub mod pkce;
 pub mod platform;
 pub mod storage;
 pub mod store;

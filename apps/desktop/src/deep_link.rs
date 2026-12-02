@@ -1,4 +1,5 @@
-//! `miackalvin://invite/<code>` deep links.
+//! `miackalvin://invite/<code>` and `miackalvin://auth?request=…&code=…&instance=…`
+//! (browser sign-in hand-back) deep links.
 //!
 //! Sources: the launch arguments (cold start, Linux/Windows), a second
 //! instance forwarding its arguments through the single-instance plugin, and
@@ -32,10 +33,18 @@ struct Inner {
 pub fn parse(raw: &str) -> Option<String> {
     let url = url::Url::parse(raw.trim()).ok()?;
     // (non-special scheme: the url crate keeps the host's case)
-    if url.scheme() != "miackalvin"
-        || !url
-            .host_str()
-            .is_some_and(|h| h.eq_ignore_ascii_case("invite"))
+    if url.scheme() != "miackalvin" {
+        return None;
+    }
+    if url
+        .host_str()
+        .is_some_and(|h| h.eq_ignore_ascii_case("auth"))
+    {
+        return parse_auth(&url);
+    }
+    if !url
+        .host_str()
+        .is_some_and(|h| h.eq_ignore_ascii_case("invite"))
     {
         return None;
     }
@@ -53,6 +62,52 @@ pub fn parse(raw: &str) -> Option<String> {
         return None;
     }
     Some(format!("miackalvin://invite/{code}"))
+}
+
+fn token_ok(t: &str) -> bool {
+    !t.is_empty()
+        && t.len() <= MAX_CODE_LEN
+        && t.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// `miackalvin://auth?request=<token>&code=<token>&instance=<http(s) URL>`.
+fn parse_auth(url: &url::Url) -> Option<String> {
+    if url.username() != "" || url.password().is_some() || url.port().is_some() {
+        return None;
+    }
+    if url
+        .path_segments()
+        .is_some_and(|mut s| s.any(|p| !p.is_empty()))
+    {
+        return None;
+    }
+    let (mut request, mut code, mut instance) = (None, None, None);
+    for (k, v) in url.query_pairs() {
+        match k.as_ref() {
+            "request" if request.is_none() => request = Some(v.into_owned()),
+            "code" if code.is_none() => code = Some(v.into_owned()),
+            "instance" if instance.is_none() => instance = Some(v.into_owned()),
+            _ => return None,
+        }
+    }
+    let (request, code, instance) = (request?, code?, instance?);
+    if !token_ok(&request) || !token_ok(&code) || instance.len() > 256 {
+        return None;
+    }
+    let inst = url::Url::parse(&instance).ok()?;
+    if !matches!(inst.scheme(), "http" | "https")
+        || inst.username() != ""
+        || inst.password().is_some()
+        || inst.host_str().is_none()
+    {
+        return None;
+    }
+    let origin = inst.origin().ascii_serialization();
+    let enc: String = url::form_urlencoded::byte_serialize(origin.as_bytes()).collect();
+    Some(format!(
+        "miackalvin://auth?request={request}&code={code}&instance={enc}"
+    ))
 }
 
 impl DeepLinks {
@@ -106,6 +161,24 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_auth_handback() {
+        assert_eq!(
+            parse("miackalvin://auth?request=abc_1&code=XYZ-9&instance=https%3A%2F%2Fchat.example.com%2F").as_deref(),
+            Some("miackalvin://auth?request=abc_1&code=XYZ-9&instance=https%3A%2F%2Fchat.example.com")
+        );
+        for bad in [
+            "miackalvin://auth?request=a&code=b",
+            "miackalvin://auth?request=a&code=b&instance=javascript:alert(1)",
+            "miackalvin://auth?request=a&code=b&instance=https%3A%2F%2Fu%3Ap%40h.com",
+            "miackalvin://auth?request=a%2F..&code=b&instance=https%3A%2F%2Fh.com",
+            "miackalvin://auth?request=a&code=b&instance=https%3A%2F%2Fh.com&extra=1",
+            "miackalvin://auth/x?request=a&code=b&instance=https%3A%2F%2Fh.com",
+        ] {
+            assert_eq!(parse(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn parses_invites() {

@@ -379,3 +379,10 @@ button.instance-chip:hover { border-color: var(--accent); background: var(--bg-h
 .shortcut-list .keys { display: flex; gap: 4px; }
 .copy-field { display: flex; gap: var(--sp-2); padding: 4px; border-radius: var(--radius-md); background: var(--bg-input); border: 1px solid var(--border); }
 .copy-field input { flex: 1; border: 0; background: transparent; outline: none; padding: 0 8px; color: var(--text-heading); }
+
+/* Desktop sign-in through the browser */
+.browser-signin { display: grid; gap: 8px; justify-items: center; text-align: center; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.browser-signin .user-code { font-family: var(--font-code); font-size: 1.6rem; letter-spacing: 0.15em; padding: 6px 14px; background: var(--code-bg); border-radius: var(--radius-sm); user-select: all; }
+.auth-hint { font-size: 0.85rem; text-align: center; margin: 4px 0 0; }
+.desktop-login { display: grid; gap: 12px; }
+.desktop-login .row-end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }

@@ -332,6 +332,11 @@ pub fn App() -> impl IntoView {
             Phase::Auth => view! { <AuthScreen/> }.into_any(),
             Phase::App => view! { <Shell/> }.into_any(),
         }}
+        // Browser half of desktop sign-in (`/desktop-login?request=…`).
+        {move || (ctx.phase.get() == Phase::App)
+            .then(crate::screens::desktop_login::requested)
+            .flatten()
+            .map(|r| view! { <crate::screens::desktop_login::ApprovePage request_id=r/> })}
         <ToastHost toaster=ctx.toaster/>
         <crate::screens::update::UpdatePill/>
         <ContextMenuHost state=ctx.ui.context_menu/>
