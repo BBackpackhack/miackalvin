@@ -35,7 +35,7 @@ pub fn Avatar(
     animated_src: Signal<Option<String>>,
     #[prop(optional)] size: u32,
     #[prop(optional, into)] status: Signal<Option<Status>>,
-    /// Hue for the generated fallback gradient.
+    /// Hue for the generated fallback colour.
     #[prop(optional, into)]
     hue: Signal<u16>,
     /// Decoration ring image URL.

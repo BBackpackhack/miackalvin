@@ -117,7 +117,6 @@
   padding: 6px;
   border-radius: var(--radius-md);
   background: var(--glass-strong);
-  backdrop-filter: blur(var(--blur-strength));
   border: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
   animation: pop-in var(--motion-fast) var(--ease-out);
@@ -281,7 +280,7 @@
   flex-direction: column;
   gap: 4px;
   border-radius: var(--radius-md);
-  background: linear-gradient(135deg, color-mix(in srgb, var(--success) 22%, var(--bg-input)), var(--bg-input));
+  background: color-mix(in srgb, var(--success) 10%, var(--bg-input));
   border: 1px solid color-mix(in srgb, var(--success) 40%, transparent);
 }
 .cm-live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 0 var(--success); animation: cm-pulse 1.6s infinite; flex: none; }
@@ -326,8 +325,9 @@
   margin: var(--sp-4);
   padding: var(--sp-8) var(--sp-6);
   border-radius: var(--radius-lg);
-  background: var(--accent-gradient, linear-gradient(135deg, var(--accent), var(--accent-hover)));
-  color: var(--text-on-accent);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-heading);
   text-align: center;
 }
 .cm-discovery-hero h2 { font-size: 1.6rem; color: inherit; }
@@ -382,7 +382,7 @@
   place-items: center;
   padding: var(--sp-4);
   background: var(--bg-overlay);
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(calc(var(--blur-strength) / 3));
   animation: fade-in var(--motion-normal);
 }
 .cm-onboarding-card {
@@ -395,7 +395,7 @@
   border: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
 }
-.cm-onboarding-banner { height: 120px; background: var(--accent-gradient, var(--accent)); background-size: cover; background-position: center; }
+.cm-onboarding-banner { height: 120px; background: var(--banner-fallback); background-size: cover; background-position: center; }
 .cm-onboarding-icon { margin: -40px 0 0 24px; width: fit-content; padding: 5px; border-radius: var(--radius-avatar); background: var(--bg-elevated); }
 .cm-onboarding-body { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3) var(--sp-6) var(--sp-5); }
 .cm-onboarding-body h2 { font-size: 1.35rem; }

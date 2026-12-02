@@ -67,7 +67,6 @@ label.btn.is-disabled { opacity: 0.5; pointer-events: none; }
   padding: 10px 10px 10px 16px;
   border-radius: var(--radius-md);
   background: var(--glass-strong);
-  backdrop-filter: blur(var(--blur-strength));
   border: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
   color: var(--text-heading);
@@ -214,7 +213,7 @@ label.btn.is-disabled { opacity: 0.5; pointer-events: none; }
 .gs-theme-swatch .s1 { left: 0; width: 14%; background: var(--bg-rail); }
 .gs-theme-swatch .s2 { left: 14%; width: 26%; background: var(--bg-sidebar); }
 .gs-theme-swatch .s3 { left: 46%; right: 8%; top: 58%; bottom: 14%; border-radius: 6px; background: var(--bg-input); }
-.gs-theme-swatch b { position: absolute; left: 48%; top: 16%; width: 36%; height: 14px; border-radius: 7px; background: var(--accent-gradient); }
+.gs-theme-swatch b { position: absolute; left: 48%; top: 16%; width: 36%; height: 14px; border-radius: 7px; background: var(--accent); }
 .gs-theme-editor { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--sp-5); margin-top: var(--sp-3); align-items: start; }
 .gs-token-list { max-height: 420px; overflow-y: auto; padding-right: 6px; }
 .gs-theme-live {
@@ -493,7 +492,7 @@ label.btn.is-disabled { opacity: 0.5; pointer-events: none; }
 .fx-stage .fx-lines b { color: #f4f6fb; }
 .fx-stage .fx-lines span { background: #ffffff22; }
 .fx-card { position: absolute; inset: 0; display: flex; flex-direction: column; }
-.fx-banner { height: 38%; background: var(--accent-gradient); }
+.fx-banner { height: 38%; background: var(--banner-fallback); }
 .fx-avatar { margin: -40px 0 0 16px; }
 .fx-avatar .avatar-img, .fx-avatar .avatar-fallback { box-shadow: 0 0 0 5px var(--bg-elevated); }
 .fx-lines { display: flex; flex-direction: column; gap: 8px; padding: 10px 16px; }

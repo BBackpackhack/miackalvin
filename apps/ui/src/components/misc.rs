@@ -140,7 +140,6 @@ pub fn EmptyIllustration(art: EmptyArt) -> impl IntoView {
                 <circle cx="92" cy="51" r="5" fill="currentColor" opacity="0.4"/>
                 <rect x="96" y="58" width="62" height="42" rx="14" fill="currentColor" opacity="0.28"/>
                 <path d="M146 100l6 14-18-14" fill="currentColor" opacity="0.28"/>
-                <path d="M150 20l4 8 8 4-8 4-4 8-4-8-8-4 8-4z" fill="currentColor" opacity="0.8"/>
             </g>
         }
         .into_any(),
@@ -150,7 +149,6 @@ pub fn EmptyIllustration(art: EmptyArt) -> impl IntoView {
                 <path d="M34 108c4-20 18-30 32-30s28 10 32 30" stroke-linecap="round"/>
                 <circle cx="122" cy="52" r="14" opacity="0.6"/>
                 <path d="M100 108c3-15 12-22 22-22s19 7 22 22" opacity="0.6" stroke-linecap="round"/>
-                <path d="M150 22l3 6 6 3-6 3-3 6-3-6-6-3 6-3z" fill="currentColor" stroke="none"/>
             </g>
         }
         .into_any(),
@@ -186,28 +184,22 @@ pub fn Keys(keys: &'static [&'static str]) -> impl IntoView {
 }
 
 /// The Miackalvin mark: two interlocking speech arcs forming an "M" over a
-/// gradient tile.
+/// flat accent tile.
 #[component]
 pub fn LogoMark(#[prop(optional)] size: u32) -> impl IntoView {
     let size = if size == 0 { 40 } else { size };
     view! {
         <svg class="logo-mark" width=size.to_string() height=size.to_string() viewBox="0 0 48 48" role="img" aria-label="Miackalvin">
-            <defs>
-                <linearGradient id="mk-logo-g" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0" style="stop-color:var(--accent)"/>
-                    <stop offset="1" style="stop-color:#3fc8c0"/>
-                </linearGradient>
-            </defs>
-            <rect x="2" y="2" width="44" height="44" rx="14" fill="url(#mk-logo-g)"/>
+            <rect x="2" y="2" width="44" height="44" rx="12" style="fill:var(--accent)"/>
             <path
                 d="M13 33V19.5a5.5 5.5 0 0 1 11 0V27m0-7.5a5.5 5.5 0 0 1 11 0V33"
                 fill="none"
-                stroke="#fff"
+                style="stroke:var(--text-on-accent)"
                 stroke-width="4"
                 stroke-linecap="round"
                 stroke-linejoin="round"
             />
-            <circle cx="35" cy="37" r="2.6" fill="#fff" opacity="0.9"/>
+            <circle cx="35" cy="37" r="2.6" style="fill:var(--text-on-accent)"/>
         </svg>
     }
 }

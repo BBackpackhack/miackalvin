@@ -85,14 +85,14 @@
   place-items: center;
 }
 .rail-initials {
-  background: linear-gradient(140deg, hsl(var(--hue) 55% 42%), hsl(calc(var(--hue) + 40) 60% 32%));
+  background: hsl(var(--hue) 32% 34%);
   font-size: 0.95rem;
   letter-spacing: -0.02em;
 }
 .rail-item:hover .rail-btn, .rail-item.selected .rail-btn { border-radius: 16px; }
 .rail-btn:active { transform: scale(0.95); }
 .rail-btn.rail-home { background: var(--bg-sidebar); color: var(--text-heading); }
-.rail-item.selected .rail-btn.rail-home, .rail-item:hover .rail-btn.rail-home { background: var(--accent-gradient); color: var(--text-on-accent); }
+.rail-item.selected .rail-btn.rail-home, .rail-item:hover .rail-btn.rail-home { background: var(--accent); color: var(--text-on-accent); }
 .rail-btn.action { color: var(--success); background: var(--bg-sidebar); }
 .rail-item:hover .rail-btn.action { background: var(--success); color: #fff; }
 .rail-btn .badge { position: absolute; right: -4px; bottom: -4px; }
@@ -165,7 +165,6 @@ button.sidebar-header:hover { background: var(--bg-hover); }
   background: linear-gradient(180deg, transparent 30%, color-mix(in srgb, var(--bg-sidebar) 92%, transparent));
 }
 .guild-banner .sidebar-header { position: absolute; top: 0; z-index: 1; border-bottom: 0; text-shadow: 0 1px 6px rgb(0 0 0 / 0.6); }
-.guild-banner.generated { background: var(--accent-gradient); height: 96px; opacity: 0.9; }
 
 .channel-list { flex: 1; padding: var(--sp-2) var(--sp-2) var(--sp-4); }
 .channel-category {
@@ -318,8 +317,7 @@ button.sidebar-header:hover { background: var(--bg-hover); }
   padding: 0 var(--sp-2) 0 var(--sp-4);
   border-bottom: 1px solid var(--border);
   flex: none;
-  background: color-mix(in srgb, var(--bg-chat) 80%, transparent);
-  backdrop-filter: blur(10px);
+  background: var(--bg-chat);
   z-index: 5;
 }
 .main-header .channel-title { display: flex; align-items: center; gap: 8px; min-width: 0; }

@@ -219,11 +219,8 @@ pub fn with_accent(theme: &Theme, hex: &str) -> Option<Theme> {
     set(
         &mut t,
         "accent-gradient",
-        format!(
-            "linear-gradient(135deg, {}, {})",
-            a.to_hex6(),
-            hover.mix(white, 0.1).to_hex6()
-        ),
+        // Flat, like the built-ins: chrome uses `accent` directly.
+        format!("linear-gradient(135deg, {0}, {0})", a.to_hex6()),
     );
     set(&mut t, "text-on-accent", readable_on(a).to_hex6());
     Some(t)

@@ -11,7 +11,7 @@ use miackalvin_proto::rest::{CreateGuildRequest, CreateInviteRequest, UploadKind
 use miackalvin_proto::{ChannelId, GuildId};
 
 const TEMPLATES: &[(&str, IconName, &str)] = &[
-    ("default", IconName::Sparkles, "guild.template.default"),
+    ("default", IconName::Message, "guild.template.default"),
     ("gaming", IconName::Gamepad, "guild.template.gaming"),
     ("study", IconName::Book, "guild.template.study"),
     ("friends", IconName::Heart, "guild.template.friends"),

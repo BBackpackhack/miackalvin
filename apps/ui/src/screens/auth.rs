@@ -195,18 +195,14 @@ pub fn AuthScreen() -> impl IntoView {
 fn AuthArt() -> impl IntoView {
     view! {
         <aside class="auth-art" aria-hidden="true">
-            <div class="blob a"></div>
-            <div class="blob b"></div>
-            <div class="blob c"></div>
-            <div class="grid-lines"></div>
-            <div class="auth-brand"><Logo size=44/></div>
+            <div class="auth-brand"><Logo size=36/></div>
             <div class="auth-hero">
-                <h1>"Talk, play and build — " <span class="gradient-text">"on your own turf."</span></h1>
-                <p>{t!("app.tagline")} " Text, voice and end-to-end encrypted DMs, all on infrastructure you control."</p>
+                <h1>"Chat on a server you run."</h1>
+                <p>{t!("app.tagline")} " Text, voice and end-to-end encrypted DMs, on infrastructure you control."</p>
                 <div class="auth-bubbles">
-                    <div class="auth-bubble"><Avatar name="Robin" hue=262u16 size=26/>"Voice in 5? I'll bring the snacks 🍿"</div>
-                    <div class="auth-bubble"><Avatar name="Kai" hue=170u16 size=26/>"Pushed the new theme — try Aurora ✨"</div>
-                    <div class="auth-bubble"><Avatar name="Sam" hue=20u16 size=26/>"Our server, our rules. Love it."</div>
+                    <div class="auth-bubble"><Avatar name="Robin" hue=262u16 size=26/>"Voice in 5?"</div>
+                    <div class="auth-bubble"><Avatar name="Kai" hue=170u16 size=26/>"Sure, joining the lounge."</div>
+                    <div class="auth-bubble"><Avatar name="Sam" hue=20u16 size=26/>"Pushed the new theme, take a look."</div>
                 </div>
             </div>
             <div class="auth-features">
@@ -644,7 +640,7 @@ fn MfaStep(
     view! {
         <form class="auth-card" on:submit=move |ev| { ev.prevent_default(); submit(); }>
             <header>
-                <div class="hs-icon" style="width:56px;height:56px;border-radius:18px;display:grid;place-items:center;background:var(--accent-gradient);color:var(--text-on-accent)">
+                <div class="hs-icon" style="width:56px;height:56px;border-radius:18px;display:grid;place-items:center;background:var(--accent);color:var(--text-on-accent)">
                     <Icon name=IconName::Shield class="icon-lg"/>
                 </div>
                 <h1>{t!("auth.mfa.title")}</h1>

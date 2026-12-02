@@ -1,6 +1,10 @@
 //! Built-in themes. Every theme defines every token in
 //! [`miackalvin_proto::theme::TOKENS`]; `styles/tokens.css` mirrors
 //! [`MIDNIGHT`] as the CSS default so the first paint matches.
+//!
+//! The built-ins are deliberately flat: their `bg-gradient` and
+//! `accent-gradient` tokens use identical stops (the token format requires a
+//! `linear-gradient(..)`), so only user themes add real gradients.
 
 use miackalvin_proto::theme::{Theme, ThemeBase};
 
@@ -36,7 +40,7 @@ impl BuiltinTheme {
     }
 }
 
-/// The default dark theme: deep ink-blue surfaces, violet → teal accent.
+/// The default dark theme: deep ink-blue surfaces, violet accent.
 pub const MIDNIGHT: &[(&str, &str)] = &[
     ("bg-app", "#0a0c13"),
     ("bg-rail", "#0d1018"),
@@ -47,10 +51,7 @@ pub const MIDNIGHT: &[(&str, &str)] = &[
     ("bg-hover", "#222939"),
     ("bg-active", "#2a3246"),
     ("bg-overlay", "#05070cb8"),
-    (
-        "bg-gradient",
-        "linear-gradient(160deg, #161c29, #131826, #10141f)",
-    ),
+    ("bg-gradient", "linear-gradient(160deg, #151a25, #151a25)"),
     ("text-normal", "#dde2ee"),
     ("text-muted", "#9aa3b9"),
     ("text-faint", "#6f788e"),
@@ -62,7 +63,7 @@ pub const MIDNIGHT: &[(&str, &str)] = &[
     ("accent-soft", "#7565ff2e"),
     (
         "accent-gradient",
-        "linear-gradient(135deg, #7565ff, #3fc8c0)",
+        "linear-gradient(135deg, #7565ff, #7565ff)",
     ),
     ("success", "#3ecf8e"),
     ("warning", "#f5b84a"),
@@ -104,10 +105,7 @@ const DAYLIGHT: &[(&str, &str)] = &[
     ("bg-hover", "#e6eaf3"),
     ("bg-active", "#d9dfec"),
     ("bg-overlay", "#0b0d1466"),
-    (
-        "bg-gradient",
-        "linear-gradient(160deg, #ffffff, #f7f8fc, #f1f3f9)",
-    ),
+    ("bg-gradient", "linear-gradient(160deg, #ffffff, #ffffff)"),
     ("text-normal", "#1d2433"),
     ("text-muted", "#566075"),
     ("text-faint", "#7f889b"),
@@ -119,7 +117,7 @@ const DAYLIGHT: &[(&str, &str)] = &[
     ("accent-soft", "#5443f01f"),
     (
         "accent-gradient",
-        "linear-gradient(135deg, #5443f0, #0e9f94)",
+        "linear-gradient(135deg, #5443f0, #5443f0)",
     ),
     ("success", "#0f8f5d"),
     ("warning", "#a86f00"),
@@ -147,20 +145,17 @@ const AMOLED: &[(&str, &str)] = &[
     ("bg-hover", "#141417"),
     ("bg-active", "#1e1e23"),
     ("bg-overlay", "#000000cc"),
-    (
-        "bg-gradient",
-        "linear-gradient(180deg, #000000, #000000, #050506)",
-    ),
+    ("bg-gradient", "linear-gradient(180deg, #000000, #000000)"),
     ("text-normal", "#e7e7ea"),
     ("text-muted", "#a2a2aa"),
     ("text-faint", "#6e6e78"),
     ("text-heading", "#ffffff"),
     ("accent", "#8b7dff"),
-    ("accent-hover", "#a094ff"),
+    ("accent-hover", "#7f70f5"),
     ("accent-soft", "#8b7dff2b"),
     (
         "accent-gradient",
-        "linear-gradient(135deg, #8b7dff, #00d1ad)",
+        "linear-gradient(135deg, #8b7dff, #8b7dff)",
     ),
     ("border", "#ffffff12"),
     ("code-bg", "#0a0a0c"),
@@ -178,10 +173,7 @@ const HIGH_CONTRAST: &[(&str, &str)] = &[
     ("bg-hover", "#1f1f1f"),
     ("bg-active", "#333333"),
     ("bg-overlay", "#000000e6"),
-    (
-        "bg-gradient",
-        "linear-gradient(180deg, #000000, #000000, #000000)",
-    ),
+    ("bg-gradient", "linear-gradient(180deg, #000000, #000000)"),
     ("text-normal", "#ffffff"),
     ("text-muted", "#e6e6e6"),
     ("text-faint", "#cccccc"),
@@ -222,10 +214,7 @@ const AURORA: &[(&str, &str)] = &[
     ("bg-hover", "#133843"),
     ("bg-active", "#194653"),
     ("bg-overlay", "#02080acc"),
-    (
-        "bg-gradient",
-        "linear-gradient(170deg, #0b232a, #0b1f2c, #130f2b)",
-    ),
+    ("bg-gradient", "linear-gradient(170deg, #0b232a, #0b232a)"),
     ("text-normal", "#dcf3f0"),
     ("text-muted", "#94bdb8"),
     ("text-faint", "#668e8a"),
@@ -237,7 +226,7 @@ const AURORA: &[(&str, &str)] = &[
     ("accent-soft", "#2ee6a826"),
     (
         "accent-gradient",
-        "linear-gradient(120deg, #2ee6a8, #7c5cff, #ff6fd8)",
+        "linear-gradient(120deg, #2ee6a8, #2ee6a8)",
     ),
     ("mention-bg", "#7c5cff26"),
     ("mention-border", "#a48bff"),
@@ -257,10 +246,7 @@ const SAKURA: &[(&str, &str)] = &[
     ("bg-hover", "#f6e1ea"),
     ("bg-active", "#efd0dd"),
     ("bg-overlay", "#2a142066"),
-    (
-        "bg-gradient",
-        "linear-gradient(160deg, #fffafc, #fdf1f6, #f6eefc)",
-    ),
+    ("bg-gradient", "linear-gradient(160deg, #fffafc, #fffafc)"),
     ("text-normal", "#3a2530"),
     ("text-muted", "#77586a"),
     ("text-faint", "#9e8090"),
@@ -272,7 +258,7 @@ const SAKURA: &[(&str, &str)] = &[
     ("accent-soft", "#c2417a1f"),
     (
         "accent-gradient",
-        "linear-gradient(135deg, #f27aa8, #9b7bff)",
+        "linear-gradient(135deg, #c2417a, #c2417a)",
     ),
     ("success", "#1f8a5b"),
     ("warning", "#a66a00"),
@@ -303,10 +289,7 @@ const TERMINAL: &[(&str, &str)] = &[
     ("bg-hover", "#101c10"),
     ("bg-active", "#162a16"),
     ("bg-overlay", "#000000cc"),
-    (
-        "bg-gradient",
-        "linear-gradient(180deg, #080d08, #070c07, #050905)",
-    ),
+    ("bg-gradient", "linear-gradient(180deg, #080d08, #080d08)"),
     ("text-normal", "#b4f2b4"),
     ("text-muted", "#74c274"),
     ("text-faint", "#4f8f4f"),
@@ -318,7 +301,7 @@ const TERMINAL: &[(&str, &str)] = &[
     ("accent-soft", "#39ff8822"),
     (
         "accent-gradient",
-        "linear-gradient(90deg, #39ff88, #00c2ff)",
+        "linear-gradient(90deg, #39ff88, #39ff88)",
     ),
     ("success", "#39ff88"),
     ("warning", "#ffd24d"),
@@ -354,10 +337,7 @@ const EMBER: &[(&str, &str)] = &[
     ("bg-hover", "#32221b"),
     ("bg-active", "#3c2920"),
     ("bg-overlay", "#080403cc"),
-    (
-        "bg-gradient",
-        "linear-gradient(160deg, #201511, #1d1210, #170e0d)",
-    ),
+    ("bg-gradient", "linear-gradient(160deg, #201511, #201511)"),
     ("text-normal", "#f2e2d9"),
     ("text-muted", "#c09f8f"),
     ("text-faint", "#8d7062"),
@@ -369,7 +349,7 @@ const EMBER: &[(&str, &str)] = &[
     ("accent-soft", "#ff7a3d26"),
     (
         "accent-gradient",
-        "linear-gradient(135deg, #ff7a3d, #ff3d6e)",
+        "linear-gradient(135deg, #ff7a3d, #ff7a3d)",
     ),
     ("mention-bg", "#ff7a3d1f"),
     ("mention-border", "#ff7a3d"),
@@ -505,8 +485,30 @@ mod tests {
             }
             let on_accent = contrast(c("text-on-accent"), c("accent"));
             assert!(on_accent >= 3.0, "{}: on-accent = {on_accent:.2}", b.id);
+            // Primary buttons are solid `accent`, hovered `accent-hover`.
+            let on_hover = contrast(c("text-on-accent"), c("accent-hover"));
+            assert!(on_hover >= 3.0, "{}: on-accent-hover = {on_hover:.2}", b.id);
             let link = contrast(c("text-link"), c("bg-chat"));
             assert!(link >= 4.5, "{}: link = {link:.2}", b.id);
+        }
+    }
+
+    #[test]
+    fn builtin_gradient_tokens_are_flat() {
+        for b in BUILTIN {
+            let t = b.theme();
+            for k in ["bg-gradient", "accent-gradient"] {
+                let (_, stops) = crate::theme::parse_gradient(tok(&t, k)).unwrap();
+                assert!(
+                    stops.windows(2).all(|w| w[0] == w[1]),
+                    "{}: {k} should be flat, got {stops:?}",
+                    b.id
+                );
+            }
+            let (_, accent) = crate::theme::parse_gradient(tok(&t, "accent-gradient")).unwrap();
+            assert_eq!(accent[0], tok(&t, "accent"), "{}", b.id);
+            let (_, bg) = crate::theme::parse_gradient(tok(&t, "bg-gradient")).unwrap();
+            assert_eq!(bg[0], tok(&t, "bg-chat"), "{}", b.id);
         }
     }
 

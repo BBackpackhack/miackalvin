@@ -112,9 +112,7 @@
   place-items: center;
   overflow: hidden;
   border-radius: var(--radius-lg);
-  background:
-    radial-gradient(120% 90% at 50% 30%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%),
-    var(--bg-elevated);
+  background: var(--bg-elevated);
   box-shadow: inset 0 0 0 1px var(--border);
   outline: none;
   transition: box-shadow var(--motion-fast);
@@ -581,7 +579,6 @@ img.sb-emoji { width: 20px; height: 20px; object-fit: contain; }
   padding: var(--sp-4);
   border-radius: var(--radius-lg);
   background: var(--glass-strong);
-  backdrop-filter: blur(var(--blur-strength));
   border: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
   animation: slide-up var(--motion-normal) var(--ease-out);
@@ -610,10 +607,10 @@ img.sb-emoji { width: 20px; height: 20px; object-fit: contain; }
   position: absolute;
   inset: 0 auto 0 0;
   width: var(--level, 0%);
-  background: linear-gradient(90deg, color-mix(in srgb, var(--warning) 60%, transparent), var(--warning));
+  background: var(--warning);
   transition: width 60ms linear;
 }
-.vu.open .vu-fill { background: linear-gradient(90deg, color-mix(in srgb, var(--success) 55%, transparent), var(--success)); }
+.vu.open .vu-fill { background: var(--success); }
 .vu-threshold {
   position: absolute;
   top: 3px;

@@ -114,7 +114,7 @@ impl Section {
             Section::Invites => IconName::Link,
             Section::Bans => IconName::Alert,
             Section::AuditLog => IconName::Book,
-            Section::Automod => IconName::Sparkles,
+            Section::Automod => IconName::Sliders,
             Section::Onboarding => IconName::Wave,
             Section::Webhooks => IconName::External,
             Section::Integrations => IconName::Server,

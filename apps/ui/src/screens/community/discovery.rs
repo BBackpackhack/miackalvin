@@ -26,10 +26,7 @@ fn banner_style(g: &GuildPreview) -> String {
         Some(src) => format!("background-image:url('{src}')"),
         None => {
             let h = hue_of(&g.id.0);
-            format!(
-                "background:linear-gradient(135deg,hsl({h} 55% 42%),hsl({} 60% 30%))",
-                (h + 60) % 360
-            )
+            format!("background:hsl({h} 32% 34%)")
         }
     }
 }

@@ -17,7 +17,7 @@
   --bg-hover: #222939;
   --bg-active: #2a3246;
   --bg-overlay: #05070cb8;
-  --bg-gradient: linear-gradient(160deg, #161c29, #131826, #10141f);
+  --bg-gradient: linear-gradient(160deg, #151a25, #151a25);
   /* text */
   --text-normal: #dde2ee;
   --text-muted: #9aa3b9;
@@ -29,7 +29,7 @@
   --accent: #7565ff;
   --accent-hover: #8a7cff;
   --accent-soft: #7565ff2e;
-  --accent-gradient: linear-gradient(135deg, #7565ff, #3fc8c0);
+  --accent-gradient: linear-gradient(135deg, #7565ff, #7565ff);
   --success: #3ecf8e;
   --warning: #f5b84a;
   --danger: #f2545b;
@@ -79,8 +79,11 @@
     0 1px 3px rgb(0 0 0 / calc(0.18 * var(--shadow-strength)));
   --shadow-lg: 0 24px 64px rgb(0 0 0 / calc(0.42 * var(--shadow-strength))),
     0 4px 14px rgb(0 0 0 / calc(0.22 * var(--shadow-strength)));
-  --glass: color-mix(in srgb, var(--bg-elevated) 84%, transparent);
-  --glass-strong: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
+  /* Floating surfaces are opaque: hierarchy comes from borders and shadows. */
+  /* Neutral fill for banners that have no image or user colour. */
+  --banner-fallback: color-mix(in srgb, var(--accent) 35%, var(--bg-active));
+  --glass: var(--bg-elevated);
+  --glass-strong: var(--bg-elevated);
   --ring: 0 0 0 2px var(--bg-chat), 0 0 0 4px var(--accent);
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);

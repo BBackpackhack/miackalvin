@@ -20,7 +20,7 @@ const USER_SECTIONS: &[(SettingsSection, &str, IconName)] = &[
     (
         SettingsSection::Profile,
         "settings.profile",
-        IconName::Sparkles,
+        IconName::Pencil,
     ),
     (
         SettingsSection::Privacy,
