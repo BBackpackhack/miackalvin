@@ -63,11 +63,9 @@
   display: grid;
   grid-template-columns: 56px minmax(0, 1fr);
   padding: 2px var(--sp-4) 2px 0;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 44px;
   transition: background var(--motion-fast);
 }
-.message:hover, .message:focus-within { content-visibility: visible; z-index: 2; }
+.message:hover, .message:focus-within { z-index: 2; }
 .message.head { margin-top: var(--message-gap); }
 .message:hover { background: color-mix(in srgb, var(--bg-hover) 55%, transparent); }
 .message.mentioned {
@@ -179,8 +177,9 @@ html[data-density="compact"] .message:not(.head) .message-body::before { content
 .message-toolbar {
   position: absolute;
   right: var(--sp-4);
-  /* Floats over the row's top edge. Rows use content-visibility (which clips
-     paint to the row), so the hovered/focused row switches it off (see .message:hover). */
+  /* Floats over the row's top edge. Rows must not clip paint (no
+     content-visibility / contain: paint): newer WebKitGTK then also drops
+     background-clip:text, so gradient names vanish. */
   top: -16px;
   z-index: 3;
   display: none;
