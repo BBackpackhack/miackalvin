@@ -99,15 +99,48 @@ pub fn format(unix: i64, style: char) -> Option<String> {
     Some(date.to_locale_string(locale, &options(style)).into())
 }
 
+thread_local! {
+    /// One app-wide 30 s clock shared by every relative timestamp.
+    static CLOCK: std::cell::OnceCell<ArcRwSignal<u64>> = const { std::cell::OnceCell::new() };
+}
+
+/// A signal that changes every 30 seconds (lazily started on first use).
+pub fn clock() -> ArcRwSignal<u64> {
+    CLOCK.with(|c| {
+        c.get_or_init(|| {
+            // Reference-counted (not owned by whichever component asked first).
+            let tick = ArcRwSignal::new(0u64);
+            let t = tick.clone();
+            // The interval lives for the whole app (dropping the handle doesn't clear it).
+            let _ = leptos::leptos_dom::helpers::set_interval_with_handle(
+                move || t.update(|n| *n += 1),
+                std::time::Duration::from_secs(30),
+            );
+            tick
+        })
+        .clone()
+    })
+}
+
 /// A `<time>` element with the formatted value and a full-date tooltip.
+/// Relative (`R`) timestamps refresh every 30 seconds.
 pub fn timestamp(unix: i64, style: char) -> AnyView {
-    let Some(text) = format(unix, style) else {
+    if format(unix, style).is_none() {
         return format!("<t:{unix}:{style}>").into_any();
-    };
+    }
     let full = format(unix, 'F');
     let iso = js_sys::Date::new(&JsValue::from_f64(unix as f64 * 1000.0))
         .to_iso_string()
         .as_string();
+    if style == 'R' {
+        let tick = clock();
+        let text = move || {
+            tick.track();
+            format(unix, style).unwrap_or_default()
+        };
+        return view! { <time class="md-timestamp" datetime=iso title=full>{text}</time> }.into_any();
+    }
+    let text = format(unix, style);
     view! { <time class="md-timestamp" datetime=iso title=full>{text}</time> }.into_any()
 }
 
