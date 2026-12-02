@@ -175,6 +175,15 @@ async fn vote(
     let replaced: Vec<i16> = if poll.allow_multiselect {
         vec![]
     } else {
+        // Serialise this voter's votes on this poll so concurrent single-select
+        // votes can't interleave their delete/insert and leave two answers.
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text, 0))",
+        )
+        .bind(m.0)
+        .bind(user.0)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query_scalar(
             "DELETE FROM poll_votes WHERE message_id = $1 AND user_id = $2 AND answer_id <> $3 RETURNING answer_id",
         )

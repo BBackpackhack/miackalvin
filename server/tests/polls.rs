@@ -268,3 +268,34 @@ async fn worker_finalizes_expired_polls() {
         0
     );
 }
+
+/// Concurrent single-select votes must never leave a voter with two answers.
+#[tokio::test]
+async fn concurrent_single_select_votes_keep_one_answer() {
+    let srv = TestServer::start().await;
+    let alice = srv.user("alice").await;
+    let bob = srv.user("bob").await;
+    let g = make_guild(&alice, "Polls").await;
+    let general = chan(&g, "general");
+    join(&alice, &g, &bob).await;
+    let p = poll(&alice, general, false).await;
+    let votes = (0..20u8).map(|i| {
+        let b = bob.clone();
+        let answer = 1 + (i % 2);
+        async move {
+            let _ = b
+                .put_empty(routes::POLL_VOTE, &[&general, &p.id, &answer])
+                .await;
+        }
+    });
+    futures::future::join_all(votes).await;
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM poll_votes WHERE message_id = $1")
+        .bind(p.id.0)
+        .fetch_one(&srv.state.db)
+        .await
+        .unwrap();
+    assert_eq!(
+        n, 1,
+        "single-select poll must keep exactly one vote per user"
+    );
+}
