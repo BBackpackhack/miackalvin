@@ -10,6 +10,7 @@
 
 mod e2ee;
 mod messages;
+mod rail_layout;
 mod shared;
 mod views;
 
@@ -17,6 +18,7 @@ mod views;
 mod tests;
 
 pub use messages::{ChannelMessages, PageKind, PendingMessage, PendingState};
+pub use rail_layout::{RailDrag, RailDrop, rail_move};
 pub use shared::{SharedStore, Subscription};
 pub use views::*;
 

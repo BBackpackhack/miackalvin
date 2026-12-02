@@ -191,6 +191,13 @@ fn install_tooltip_placement() {
         let (Some(l), Some(w)) = (layer(), platform::window()) else {
             return;
         };
+        // no tooltips while dragging servers around the rail
+        if platform::document()
+            .and_then(|d| d.body())
+            .is_some_and(|b| b.class_list().contains("rail-dragging"))
+        {
+            return;
+        }
         if label.trim().is_empty() {
             hide();
             return;

@@ -191,6 +191,7 @@ html[data-density="compact"] .message:not(.head) .message-body::before { content
   box-shadow: var(--shadow-md);
 }
 .message:hover .message-toolbar, .message:focus-within .message-toolbar { display: flex; animation: fade-in var(--motion-fast); }
+.message.editing .message-toolbar { display: none; }
 .message-toolbar .icon-btn { width: 30px; height: 30px; }
 .pending-actions { display: flex; gap: var(--sp-3); font-size: 0.78rem; margin-top: 2px; }
 

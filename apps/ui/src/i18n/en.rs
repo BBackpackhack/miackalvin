@@ -88,6 +88,7 @@ pub const EN: super::Table = &[
     ("shell.home", "Home"),
     ("shell.add_guild", "Add a server"),
     ("shell.discover", "Explore servers"),
+    ("shell.rail_save_failed", "Couldn't save the server list"),
     ("shell.direct_messages", "Direct messages"),
     ("shell.friends", "Friends"),
     ("shell.find_conversation", "Find or start a conversation"),

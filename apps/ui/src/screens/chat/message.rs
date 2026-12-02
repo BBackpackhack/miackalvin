@@ -230,7 +230,7 @@ fn UserMessage(
 
     view! {
         <article
-            class=cls
+            class=move || if editing() { format!("{cls} editing") } else { cls.clone() }
             id=format!("msg-{id}")
             aria-label=format!("{name}, {time}")
             on:contextmenu=move |ev| { if !is_pending { more_menu2(ev) } }

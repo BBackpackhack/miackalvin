@@ -7,8 +7,9 @@ use crate::logic::format::{hue_of, initials};
 use crate::state::{AppCtx, ModalKind, use_app};
 use crate::t;
 use leptos::prelude::*;
-use miackalvin_client_core::store::{RailItem, Slices};
+use miackalvin_client_core::store::{RailDrag, RailDrop, RailItem, Slices};
 use miackalvin_proto::GuildId;
+use wasm_bindgen::JsCast;
 
 const BADGE_SLICES: Slices = Slices::READ_STATES
     .union(Slices::CHANNELS)
@@ -21,8 +22,26 @@ pub fn GuildRail() -> impl IntoView {
     let items = move || ctx.store(Slices::GUILDS | Slices::SETTINGS, |s| s.rail_items());
     let home_badge = move || ctx.store(Slices::READ_STATES | Slices::CHANNELS, |s| s.dm_badge());
     let home_selected = move || ctx.ui.guild.get().is_none();
+    let drag = StoredValue::new_local(DragState::default());
+    let numbered = move || items().into_iter().enumerate().collect::<Vec<_>>();
+    let rail_key = |(top, i): &(usize, RailItem)| match i {
+        RailItem::Guild(g) => format!("{top}-g{g}"),
+        RailItem::Folder { index, guilds, .. } => format!("{top}-f{index}-{guilds:?}"),
+    };
     view! {
-        <nav class="rail" aria-label=t!("a11y.servers")>
+        <nav
+            class="rail"
+            aria-label=t!("a11y.servers")
+            on:pointerdown=move |ev| drag.update_value(|d| d.down(&ev))
+            on:pointermove=move |ev| drag.update_value(|d| d.moved(ctx, &ev))
+            on:pointerup=move |ev| {
+                let done = drag.try_update_value(|d| d.up(&ev)).flatten();
+                if let Some((from, to)) = done {
+                    apply_move(ctx, from, to);
+                }
+            }
+            on:pointercancel=move |_| drag.update_value(|d| d.reset())
+        >
             <div class=move || format!("rail-item{}", if home_selected() { " selected" } else { "" })>
                 <span class="rail-pill"></span>
                 <button
@@ -42,17 +61,14 @@ pub fn GuildRail() -> impl IntoView {
             </div>
             <div class="rail-sep" role="separator"></div>
             <For
-                each=items
-                key=|i| match i {
-                    RailItem::Guild(g) => format!("g{g}"),
-                    RailItem::Folder { index, guilds, .. } => format!("f{index}-{}", guilds.len()),
-                }
+                each=numbered
+                key=rail_key
                 let:item
             >
                 {match item {
-                    RailItem::Guild(g) => view! { <RailGuild guild=g/> }.into_any(),
-                    RailItem::Folder { index, name, color, guilds } => view! {
-                        <RailFolder index=index name=name color=color.map(|c| c.to_css()) guilds=guilds/>
+                    (top, RailItem::Guild(g)) => view! { <RailGuild guild=g top=top/> }.into_any(),
+                    (top, RailItem::Folder { index, name, color, guilds }) => view! {
+                        <RailFolder top=top index=index name=name color=color.map(|c| c.to_css()) guilds=guilds/>
                     }.into_any(),
                 }}
             </For>
@@ -66,7 +82,7 @@ pub fn GuildRail() -> impl IntoView {
 #[component]
 fn RailAction(icon: IconName, label: &'static str, on_click: impl Fn() + 'static) -> impl IntoView {
     view! {
-        <div class="rail-item">
+        <div class="rail-item" data-rail-end="">
             <span class="rail-pill"></span>
             <button class="rail-btn action" aria-label=label data-tooltip=label data-tooltip-pos="right" on:click=move |_| on_click()>
                 <Icon name=icon/>
@@ -158,7 +174,14 @@ pub fn GuildIcon(guild: GuildId) -> impl IntoView {
 }
 
 #[component]
-fn RailGuild(guild: GuildId) -> impl IntoView {
+fn RailGuild(
+    guild: GuildId,
+    /// Position in the rail (top-level item, or the folder holding it).
+    top: usize,
+    /// Position inside its folder, if any.
+    #[prop(optional)]
+    inner: Option<usize>,
+) -> impl IntoView {
     let ctx = use_app();
     let name = move || {
         ctx.store(Slices::GUILDS, |s| {
@@ -177,10 +200,14 @@ fn RailGuild(guild: GuildId) -> impl IntoView {
                 if selected() { " selected" } else { "" },
                 if b.unread { " unread" } else { "" }
             )
-        }>
+        }
+            data-rail-top=top
+            data-rail-inner=inner
+        >
             <span class="rail-pill"></span>
             <button
                 class="rail-btn"
+                data-drag-guild=guild.to_string()
                 aria-label=move || {
                     let b = badge();
                     let mut l = name();
@@ -213,6 +240,7 @@ fn RailGuild(guild: GuildId) -> impl IntoView {
 
 #[component]
 fn RailFolder(
+    top: usize,
     index: usize,
     name: String,
     color: Option<String>,
@@ -248,11 +276,12 @@ fn RailFolder(
     };
     let style = color.map(|c| format!("--folder-color:{c}"));
     view! {
-        <div class=move || format!("rail-item{}", if badge().unread && !open() { " unread" } else { "" })>
+        <div class=move || format!("rail-item{}", if badge().unread && !open() { " unread" } else { "" }) data-rail-top=top>
             <span class="rail-pill"></span>
             <div class=move || if open() { "rail-folder open" } else { "rail-folder" } style=style>
                 <button
                     class="rail-folder-btn"
+                    data-drag-folder=top
                     aria-label=label.clone()
                     aria-expanded=move || if open() { "true" } else { "false" }
                     data-tooltip=label.clone()
@@ -266,9 +295,244 @@ fn RailFolder(
                     }}
                 </button>
                 <Show when=open>
-                    {gl.with_value(|g| g.iter().map(|x| view! { <RailGuild guild=*x/> }).collect_view())}
+                    {gl.with_value(|g| g.iter().enumerate().map(|(k, x)| view! { <RailGuild guild=*x top=top inner=k/> }).collect_view())}
                 </Show>
             </div>
         </div>
     }
+}
+
+// ─── drag to rearrange ────────────────────────────────────────────────────
+
+/// Pointer-driven (not HTML5 drag-and-drop, which the desktop webview's
+/// file-drop handling disables on Windows).
+#[derive(Default)]
+struct DragState {
+    start: Option<(f64, f64, i32)>,
+    what: Option<RailDrag>,
+    active: bool,
+    target: Option<RailDrop>,
+    hinted: Option<web_sys::Element>,
+}
+
+const DRAG_THRESHOLD: f64 = 5.0;
+
+fn attr(el: &web_sys::Element, name: &str) -> Option<String> {
+    el.closest(&format!("[{name}]"))
+        .ok()
+        .flatten()
+        .and_then(|e| e.get_attribute(name))
+}
+
+impl DragState {
+    fn reset(&mut self) {
+        if let Some(h) = self.hinted.take() {
+            let _ = h.remove_attribute("data-drop");
+        }
+        if self.active
+            && let Some(b) = crate::platform::document().and_then(|d| d.body())
+        {
+            let _ = b.class_list().remove_1("rail-dragging");
+        }
+        *self = Self::default();
+    }
+
+    fn down(&mut self, ev: &web_sys::PointerEvent) {
+        self.reset();
+        if ev.button() != 0 {
+            return;
+        }
+        let Some(el) = ev
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        else {
+            return;
+        };
+        self.what = if let Some(g) = attr(&el, "data-drag-guild") {
+            uuid::Uuid::parse_str(&g)
+                .ok()
+                .map(|u| RailDrag::Guild(GuildId(u)))
+        } else {
+            attr(&el, "data-drag-folder")
+                .and_then(|i| i.parse().ok())
+                .map(RailDrag::Folder)
+        };
+        if self.what.is_some() {
+            self.start = Some((ev.client_x() as f64, ev.client_y() as f64, ev.pointer_id()));
+        }
+    }
+
+    fn moved(&mut self, ctx: AppCtx, ev: &web_sys::PointerEvent) {
+        let Some((x0, y0, id)) = self.start else {
+            return;
+        };
+        let (x, y) = (ev.client_x() as f64, ev.client_y() as f64);
+        if !self.active {
+            if (x - x0).hypot(y - y0) < DRAG_THRESHOLD {
+                return;
+            }
+            self.active = true;
+            // Capturing the pointer also keeps the release from clicking the
+            // button the drag started on.
+            if let Some(t) = ev
+                .current_target()
+                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            {
+                let _ = t.set_pointer_capture(id);
+            }
+            if let Some(b) = crate::platform::document().and_then(|d| d.body()) {
+                let _ = b.class_list().add_1("rail-dragging");
+            }
+        }
+        ev.prevent_default();
+        let (target, el, zone) = self.drop_at(ctx, x, y).unwrap_or((None, None, ""));
+        if self.hinted != el
+            && let Some(h) = self.hinted.take()
+        {
+            let _ = h.remove_attribute("data-drop");
+        }
+        if let Some(e) = &el {
+            let _ = e.set_attribute("data-drop", zone);
+        }
+        self.hinted = el;
+        self.target = target;
+    }
+
+    /// Drop target under the pointer, the element to highlight and how.
+    #[allow(clippy::type_complexity)]
+    fn drop_at(
+        &self,
+        ctx: AppCtx,
+        x: f64,
+        y: f64,
+    ) -> Option<(Option<RailDrop>, Option<web_sys::Element>, &'static str)> {
+        let what = self.what?;
+        let doc = crate::platform::document()?;
+        let hit = doc.element_from_point(x as f32, y as f32)?;
+        let folder_drag = matches!(what, RailDrag::Folder(_));
+        if let Some(end) = hit.closest("[data-rail-end]").ok().flatten() {
+            let len = ctx.peek(|s| s.rail_items().len());
+            return Some((
+                Some(RailDrop::Before {
+                    top: len,
+                    inner: None,
+                }),
+                Some(end),
+                "before",
+            ));
+        }
+        let item = hit.closest("[data-rail-top]").ok().flatten()?;
+        let top: usize = item.get_attribute("data-rail-top")?.parse().ok()?;
+        let r = item.get_bounding_client_rect();
+        let f = ((y - r.top()) / r.height().max(1.0)).clamp(0.0, 1.0);
+        let inner = item
+            .get_attribute("data-rail-inner")
+            .and_then(|k| k.parse::<usize>().ok());
+        Some(match inner {
+            // a guild inside an open folder
+            Some(k) if !folder_drag => {
+                if f < 0.5 {
+                    (
+                        Some(RailDrop::Before {
+                            top,
+                            inner: Some(k),
+                        }),
+                        Some(item),
+                        "before",
+                    )
+                } else {
+                    (
+                        Some(RailDrop::Before {
+                            top,
+                            inner: Some(k + 1),
+                        }),
+                        Some(item),
+                        "after",
+                    )
+                }
+            }
+            _ => {
+                // top-level item (or, for a folder drag, its whole folder)
+                let item = if inner.is_some() {
+                    item.parent_element()?
+                        .closest("[data-rail-top]")
+                        .ok()
+                        .flatten()?
+                } else {
+                    item
+                };
+                let (lo, hi) = if folder_drag {
+                    (0.5, 0.5)
+                } else {
+                    (0.25, 0.75)
+                };
+                if f < lo {
+                    (
+                        Some(RailDrop::Before { top, inner: None }),
+                        Some(item),
+                        "before",
+                    )
+                } else if f > hi {
+                    (
+                        Some(RailDrop::Before {
+                            top: top + 1,
+                            inner: None,
+                        }),
+                        Some(item),
+                        "after",
+                    )
+                } else {
+                    (Some(RailDrop::Into { top }), Some(item), "into")
+                }
+            }
+        })
+    }
+
+    fn up(&mut self, _ev: &web_sys::PointerEvent) -> Option<(RailDrag, RailDrop)> {
+        let out = if self.active {
+            self.what.zip(self.target)
+        } else {
+            None
+        };
+        self.reset();
+        out
+    }
+}
+
+fn apply_move(ctx: AppCtx, from: RailDrag, to: RailDrop) {
+    let Some((order, folders)) = ctx.peek(|s| s.rail_move(from, to)) else {
+        return;
+    };
+    let Some(client) = ctx.client() else { return };
+    // Keep open the folders that were open (matched by their guilds), plus
+    // the one just dropped into.
+    let old = ctx.peek(|s| s.settings().guild_folders.clone());
+    let mut keep: Vec<GuildId> = ctx.ui.open_folders.with_untracked(|o| {
+        o.iter()
+            .filter_map(|i| old.get(*i))
+            .flat_map(|f| f.guilds.clone())
+            .collect()
+    });
+    if let (RailDrag::Guild(g), RailDrop::Before { inner: Some(_), .. }) = (from, to) {
+        keep.push(g);
+    }
+    let open: std::collections::HashSet<usize> = folders
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.guilds.iter().any(|g| keep.contains(g)))
+        .map(|(i, _)| i)
+        .collect();
+    ctx.ui.open_folders.set(open);
+    let toaster = ctx.toaster;
+    leptos::task::spawn_local(async move {
+        if let Err(e) = client
+            .update_settings(move |s| {
+                s.guild_order = order;
+                s.guild_folders = folders;
+            })
+            .await
+        {
+            toaster.error(t!("shell.rail_save_failed"), e.user_message());
+        }
+    });
 }
