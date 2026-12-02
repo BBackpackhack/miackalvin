@@ -416,7 +416,7 @@ fn LivePreview() -> impl IntoView {
                 <div class="message-gutter"><Avatar name="Robin" hue=262u16 size=40/></div>
                 <div class="message-body">
                     <div class="message-header"><span class="message-author" style="color:var(--accent)">"Robin"</span><span class="message-time">"Today at 09:41"</span></div>
-                    <div class="message-content">"Look at this theme — every colour is a token ✨"</div>
+                    <div class="message-content">"Every colour in this theme is a token."</div>
                 </div>
             </div>
             <div class="message head mentioned" style="content-visibility:visible">

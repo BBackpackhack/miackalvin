@@ -82,10 +82,7 @@ pub fn ProfileCard(
                 format!("background:{}", format::color_style_bg(&c))
             } else {
                 let h = format::hue_of(&d.user.id.0);
-                format!(
-                    "background:linear-gradient(135deg,hsl({h} 60% 45%),hsl({} 65% 35%))",
-                    (h + 50) % 360
-                )
+                format!("background:hsl({h} 38% 40%)")
             }
         })
     };

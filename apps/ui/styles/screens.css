@@ -12,34 +12,16 @@
 .auth-art {
   position: relative;
   overflow: hidden;
+  background: var(--bg-sidebar);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   padding: var(--sp-8);
   isolation: isolate;
 }
-.auth-art .blob {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(70px);
-  opacity: 0.55;
-  z-index: -1;
-  animation: float 14s ease-in-out infinite;
-}
-.auth-art .blob.a { width: 520px; height: 520px; left: -120px; top: -140px; background: var(--accent); }
-.auth-art .blob.b { width: 420px; height: 420px; right: -80px; bottom: 10%; background: #3fc8c0; animation-delay: -5s; }
-.auth-art .blob.c { width: 300px; height: 300px; left: 30%; bottom: -120px; background: #ff6fd8; opacity: 0.35; animation-delay: -9s; }
-.auth-art .grid-lines {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background-image: linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: radial-gradient(ellipse at 40% 40%, #000 20%, transparent 70%);
-}
 .auth-brand { display: flex; align-items: center; gap: var(--sp-3); color: var(--text-heading); }
 .auth-hero { max-width: 520px; }
-.auth-hero h1 { font-size: clamp(2rem, 4vw, 3.2rem); line-height: 1.05; letter-spacing: -0.035em; }
+.auth-hero h1 { font-size: clamp(1.8rem, 3.2vw, 2.6rem); line-height: 1.1; letter-spacing: -0.025em; }
 .auth-hero p { margin-top: var(--sp-4); color: var(--text-muted); font-size: 1.05rem; max-width: 420px; }
 .auth-bubbles { display: flex; flex-direction: column; gap: 10px; margin-top: var(--sp-8); }
 .auth-bubble {
@@ -48,11 +30,10 @@
   gap: 10px;
   width: fit-content;
   padding: 10px 14px;
-  border-radius: 16px 16px 16px 4px;
-  background: var(--glass);
-  backdrop-filter: blur(12px);
+  border-radius: 14px 14px 14px 4px;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-sm);
   font-size: 0.92rem;
   animation: slide-up 0.6s var(--ease-spring) both;
 }
@@ -69,7 +50,6 @@
   padding: var(--sp-8);
   background: var(--glass-strong);
   border-left: 1px solid var(--border);
-  backdrop-filter: blur(var(--blur-strength));
   overflow-y: auto;
 }
 .auth-card { width: 100%; max-width: 380px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--sp-4); animation: pop-in var(--motion-normal) var(--ease-out); }
@@ -89,7 +69,7 @@
   transition: border-color var(--motion-fast), background var(--motion-fast);
 }
 button.instance-chip:hover { border-color: var(--accent); background: var(--bg-hover); }
-.instance-chip .inst-icon { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-gradient); color: var(--text-on-accent); flex: none; }
+.instance-chip .inst-icon { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--accent); color: var(--text-on-accent); flex: none; }
 .instance-chip .inst-name { font-weight: 650; color: var(--text-heading); }
 .instance-chip .inst-url { font-size: 0.78rem; color: var(--text-faint); }
 .form-error {
@@ -184,7 +164,7 @@ button.instance-chip:hover { border-color: var(--accent); background: var(--bg-h
   border: 1px solid var(--border);
 }
 .account-card { overflow: hidden; padding: 0; }
-.account-card .banner { height: 100px; background: var(--accent-gradient); }
+.account-card .banner { height: 100px; background: var(--banner-fallback); }
 .account-card .account-head { display: flex; align-items: flex-end; gap: var(--sp-4); padding: 0 var(--sp-4); margin-top: -38px; }
 .account-card .account-head .avatar { --size: 84px; }
 .account-card .account-head .avatar-img, .account-card .account-head .avatar-fallback { box-shadow: 0 0 0 6px var(--bg-elevated); }
@@ -299,7 +279,7 @@ button.instance-chip:hover { border-color: var(--accent); background: var(--bg-h
   isolation: isolate;
 }
 .profile-card.themed { background: linear-gradient(180deg, var(--pc-a), var(--pc-b)); }
-.profile-card .pc-banner { height: 112px; background: var(--pc-banner, var(--accent-gradient)); background-size: cover; background-position: center; }
+.profile-card .pc-banner { height: 112px; background: var(--pc-banner, var(--banner-fallback)); background-size: cover; background-position: center; }
 .profile-card .pc-avatar { position: absolute; top: 64px; left: 16px; }
 .profile-card .pc-avatar .avatar { --size: 88px; --status-ring: var(--bg-elevated); }
 .profile-card .pc-avatar .avatar-img, .profile-card .pc-avatar .avatar-fallback { box-shadow: 0 0 0 6px var(--bg-elevated); }
@@ -380,7 +360,7 @@ button.instance-chip:hover { border-color: var(--accent); background: var(--bg-h
 }
 .template-btn:hover { border-color: var(--accent); transform: translateX(2px); }
 .template-btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
-.template-btn .t-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--accent-gradient); color: var(--text-on-accent); }
+.template-btn .t-icon { width: 40px; height: 40px; border-radius: var(--radius-md); display: grid; place-items: center; background: var(--bg-active); color: var(--text-heading); }
 .icon-upload {
   width: 84px;
   height: 84px;

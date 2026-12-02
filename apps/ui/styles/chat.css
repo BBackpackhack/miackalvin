@@ -17,10 +17,9 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--accent-gradient);
-  color: var(--text-on-accent);
+  background: var(--bg-active);
+  color: var(--text-heading);
   margin-bottom: var(--sp-3);
-  box-shadow: 0 10px 30px -12px var(--accent);
 }
 .history-start .hs-icon .icon { width: 36px; height: 36px; }
 .history-start h2 { font-size: 1.8rem; }
@@ -279,7 +278,7 @@ html[data-density="compact"] .message:not(.head) .message-body::before { content
 .reaction.me { background: var(--accent-soft); border-color: var(--accent); color: var(--text-heading); }
 .reaction .emoji { font-size: 1rem; line-height: 1; }
 .reaction .custom-emoji { width: 18px; height: 18px; vertical-align: middle; }
-.reaction.burst { background: linear-gradient(135deg, var(--accent-soft), color-mix(in srgb, var(--success) 18%, transparent)); }
+.reaction.burst { background: var(--accent-soft); }
 .reaction-add { opacity: 0; transition: opacity var(--motion-fast); }
 .message:hover .reaction-add { opacity: 1; }
 
@@ -338,7 +337,7 @@ html[data-density="compact"] .message:not(.head) .message-body::before { content
   padding: 6px 14px;
   border: 0;
   border-radius: 999px;
-  background: var(--accent-gradient);
+  background: var(--accent);
   color: var(--text-on-accent);
   font-weight: 700;
   font-size: 0.82rem;
@@ -400,7 +399,7 @@ html[data-density="compact"] .message:not(.head) .message-body::before { content
 .upload-chip .thumb img { width: 100%; height: 100%; object-fit: cover; }
 .upload-chip .name { font-size: 0.78rem; margin-top: 6px; }
 .upload-chip .progress { height: 4px; margin-top: 6px; border-radius: 4px; background: var(--bg-active); overflow: hidden; }
-.upload-chip .progress > div { height: 100%; background: var(--accent-gradient); transition: width var(--motion-fast) linear; }
+.upload-chip .progress > div { height: 100%; background: var(--accent); transition: width var(--motion-fast) linear; }
 .upload-chip .remove { position: absolute; top: -8px; right: -8px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 50%; }
 .upload-chip.error { border-color: var(--danger); }
 .drop-overlay {
@@ -410,7 +409,6 @@ html[data-density="compact"] .message:not(.head) .message-body::before { content
   display: grid;
   place-items: center;
   background: color-mix(in srgb, var(--bg-overlay) 70%, transparent);
-  backdrop-filter: blur(4px);
   pointer-events: none;
   animation: fade-in var(--motion-fast);
 }
@@ -450,7 +448,6 @@ html[data-density="compact"] .message:not(.head) .message-body::before { content
   padding: 6px;
   border-radius: var(--radius-md);
   background: var(--glass-strong);
-  backdrop-filter: blur(var(--blur-strength));
   border: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
   animation: pop-in var(--motion-fast) var(--ease-out);
@@ -516,7 +513,6 @@ html[data-density="compact"] .message:not(.head) .message-body::before { content
   flex-direction: column;
   border-radius: var(--radius-lg);
   background: var(--glass-strong);
-  backdrop-filter: blur(var(--blur-strength));
   border: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
   animation: pop-in var(--motion-normal) var(--ease-out);
