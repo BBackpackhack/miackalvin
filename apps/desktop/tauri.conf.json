@@ -42,20 +42,52 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "appimage", "rpm", "msi", "nsis", "dmg", "app"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.ico"],
+    "targets": [
+      "deb",
+      "appimage",
+      "rpm",
+      "msi",
+      "nsis",
+      "dmg",
+      "app"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
     "category": "SocialNetworking",
     "shortDescription": "Self-hosted, secure community chat",
     "createUpdaterArtifacts": true,
-    "linux": { "deb": { "depends": ["libwebkit2gtk-4.1-0", "gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad"] } }
+    "linux": {
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "gstreamer1.0-plugins-good",
+          "gstreamer1.0-plugins-bad"
+        ]
+      }
+    }
   },
   "plugins": {
-    "deep-link": { "desktop": { "schemes": ["miackalvin"] } },
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "miackalvin"
+        ]
+      }
+    },
     "updater": {
-      "pubkey": "REPLACE_WITH_UPDATER_PUBLIC_KEY (run scripts/gen-updater-key.sh)",
-      "endpoints": ["https://github.com/BBackpackhack/miackalvin/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDRCMDVBRUNDMDY3ODFFMjAKUldRZ0huZ0d6SzRGUzAxaWc0RmxteDlmMDlEdXNPQ2ZaUGxETWNydzFQWGdXYlg0VzRKdVhJcTMK",
+      "endpoints": [
+        "https://github.com/BBackpackhack/miackalvin/releases/latest/download/latest.json"
+      ],
       "requireSignedVersion": true,
-      "windows": { "installMode": "passive" }
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }
