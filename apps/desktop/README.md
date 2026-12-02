@@ -19,7 +19,7 @@ Installed desktop apps update themselves from the **project's GitHub releases**,
 
 One-time setup:
 1. `scripts/gen-updater-key.sh` generates the minisign key pair. The **private key stays outside the repo** (`~/.config/miackalvin/updater.key`). Paste the printed public key into `tauri.conf.json` → `plugins.updater.pubkey`.
-2. Replace `OWNER/REPO` in `plugins.updater.endpoints` with your GitHub repository.
+2. `plugins.updater.endpoints` points at `BBackpackhack/miackalvin` releases (change it there if the repository moves).
 3. Add the repository secrets `TAURI_SIGNING_PRIVATE_KEY` (the private key file's contents) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
 Until the public key is set, the updater stays disabled and the UI shows nothing.
