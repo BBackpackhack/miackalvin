@@ -329,21 +329,15 @@
 .menu-item .menu-hint { margin-left: auto; font-size: 0.75rem; opacity: 0.7; }
 .menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }
 
-/* Tooltip (CSS-only; label comes from data-tooltip).
- * The bubble only exists while it is shown, so idle tooltips never widen a
- * scroll container (they used to add horizontal scroll at phone width for
- * buttons at the right edge of headers). Near a viewport edge the app sets
- * data-tooltip-align="start"/"end" on hover/focus (see app.rs) so the
- * bubble is anchored to the element's edge instead of centred on it. */
-[data-tooltip] { position: relative; }
-[data-tooltip]:is(:hover, :focus-visible)::after {
-  content: attr(data-tooltip);
-  position: absolute;
-  z-index: 400;
-  left: 50%;
-  bottom: calc(100% + 8px);
-  transform: translateX(-50%);
-  width: max-content;
+/* Tooltip: one fixed-position layer on <body> (see app.rs
+ * `install_tooltip_placement`), so ancestors with overflow can't clip it.
+ * Label comes from data-tooltip; data-tooltip-pos="right"/"bottom" picks the
+ * side (default: above, flipping below near the top edge). */
+.tooltip-layer {
+  position: fixed;
+  z-index: 1000;
+  left: 0;
+  top: 0;
   max-width: min(320px, calc(100vw - 16px));
   padding: 6px 10px;
   border-radius: var(--radius-sm);
@@ -352,24 +346,21 @@
   font-size: 0.8rem;
   font-weight: 600;
   line-height: 1.2;
-  white-space: normal;
   overflow-wrap: anywhere;
   text-align: center;
   box-shadow: var(--shadow-md);
   pointer-events: none;
-  animation: tooltip-in var(--motion-fast) var(--ease-out) 250ms both;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--motion-fast) var(--ease-out), visibility 0s linear var(--motion-fast);
 }
-[data-tooltip-pos="right"]:is(:hover, :focus-visible)::after {
-  left: calc(100% + 12px);
-  bottom: auto;
-  top: 50%;
-  transform: translateY(-50%);
-  animation-delay: 0ms;
+.tooltip-layer.show {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--motion-fast) var(--ease-out) 250ms, visibility 0s linear 250ms;
 }
-[data-tooltip-pos="bottom"]:is(:hover, :focus-visible)::after { bottom: auto; top: calc(100% + 8px); }
-[data-tooltip-align="end"]:not([data-tooltip-pos="right"]):is(:hover, :focus-visible)::after { left: auto; right: 0; transform: none; }
-[data-tooltip-align="start"]:not([data-tooltip-pos="right"]):is(:hover, :focus-visible)::after { left: 0; transform: none; }
-@keyframes tooltip-in { from { opacity: 0; } to { opacity: 1; } }
+.tooltip-layer.show.instant { transition-delay: 0ms, 0ms; }
+@media (prefers-reduced-motion: reduce) { .tooltip-layer, .tooltip-layer.show { transition: none; } }
 
 /* Toasts */
 .toasts {

@@ -178,7 +178,9 @@ html[data-density="compact"] .message:not(.head) .message-body::before { content
 .message-toolbar {
   position: absolute;
   right: var(--sp-4);
-  top: -16px;
+  /* Inside the row (not above it): a toolbar poking out of the top of the
+     row was clipped by the scroll container for the topmost visible message. */
+  top: 2px;
   z-index: 3;
   display: none;
   padding: 2px;

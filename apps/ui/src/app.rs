@@ -155,40 +155,112 @@ fn install_shortcuts(ctx: AppCtx) {
     on_cleanup(move || handle.remove());
 }
 
-/// Keep CSS tooltips (`data-tooltip`) inside the viewport: when one is
-/// about to show near a viewport edge, anchor it to the element's edge via
-/// `data-tooltip-align` (see `styles/components.css`).
+/// Tooltips for every `[data-tooltip]` element, drawn in one fixed-position
+/// layer on `<body>` so no scroll container or `overflow: hidden` ancestor can
+/// clip them, and kept inside the viewport. The label is set as text, never
+/// HTML.
 fn install_tooltip_placement() {
     use wasm_bindgen::JsCast;
-    fn place(target: Option<web_sys::EventTarget>) {
+    const GAP: f64 = 8.0;
+    fn layer() -> Option<web_sys::HtmlElement> {
+        let doc = platform::window()?.document()?;
+        if let Some(el) = doc.get_element_by_id("tooltip-layer") {
+            return el.dyn_into().ok();
+        }
+        let el: web_sys::HtmlElement = doc.create_element("div").ok()?.dyn_into().ok()?;
+        el.set_id("tooltip-layer");
+        el.set_class_name("tooltip-layer");
+        let _ = el.set_attribute("role", "tooltip");
+        let _ = el.set_attribute("aria-hidden", "true");
+        doc.body()?.append_child(&el).ok()?;
+        Some(el)
+    }
+    fn hide() {
+        if let Some(l) = layer() {
+            let _ = l.class_list().remove_1("show");
+        }
+    }
+    fn show(target: Option<web_sys::EventTarget>) {
         let Some(el) = target
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
             .and_then(|e| e.closest("[data-tooltip]").ok().flatten())
         else {
             return;
         };
-        if el.get_attribute("data-tooltip-pos").as_deref() == Some("right") {
+        let label = el.get_attribute("data-tooltip").unwrap_or_default();
+        let (Some(l), Some(w)) = (layer(), platform::window()) else { return };
+        if label.trim().is_empty() {
+            hide();
             return;
         }
-        let Some(vw) = platform::window()
-            .and_then(|w| w.inner_width().ok())
-            .and_then(|v| v.as_f64())
-        else {
-            return;
-        };
-        let label = el.get_attribute("data-tooltip").unwrap_or_default();
+        let vw = w.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1024.0);
+        let vh = w.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(768.0);
+        l.set_text_content(Some(&label));
+        let pos = el.get_attribute("data-tooltip-pos").unwrap_or_default();
+        let _ = l.class_list().toggle_with_force("instant", pos == "right");
         let r = el.get_bounding_client_rect();
-        let tip = crate::logic::format::tooltip_width(&label, vw);
-        let _ = match crate::logic::format::tooltip_align(r.left(), r.width(), tip, vw, 8.0) {
-            Some(a) => el.set_attribute("data-tooltip-align", a),
-            None => el.remove_attribute("data-tooltip-align"),
+        let t = l.get_bounding_client_rect();
+        let (tw, th) = (t.width(), t.height());
+        let (mut x, mut y) = match pos.as_str() {
+            "right" => (r.right() + 12.0, r.top() + r.height() / 2.0 - th / 2.0),
+            "bottom" => (r.left() + r.width() / 2.0 - tw / 2.0, r.bottom() + GAP),
+            _ => {
+                let above = r.top() - th - GAP;
+                let y = if above < GAP { r.bottom() + GAP } else { above };
+                (r.left() + r.width() / 2.0 - tw / 2.0, y)
+            }
         };
+        x = x.clamp(GAP, (vw - tw - GAP).max(GAP));
+        y = y.clamp(GAP, (vh - th - GAP).max(GAP));
+        let st = l.style();
+        let _ = st.set_property("left", &format!("{x:.0}px"));
+        let _ = st.set_property("top", &format!("{y:.0}px"));
+        let _ = l.class_list().add_1("show");
     }
-    let over = window_event_listener(leptos::ev::pointerover, |ev| place(ev.target()));
-    let focus = window_event_listener(leptos::ev::focusin, |ev| place(ev.target()));
+    fn leaving(ev: &web_sys::Event, related: Option<web_sys::EventTarget>) -> bool {
+        let from = ev
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .and_then(|e| e.closest("[data-tooltip]").ok().flatten());
+        let Some(from) = from else { return false };
+        let to = related.and_then(|t| t.dyn_into::<web_sys::Node>().ok());
+        !to.is_some_and(|n| from.contains(Some(&n)))
+    }
+    let over = window_event_listener(leptos::ev::pointerover, |ev| show(ev.target()));
+    let out = window_event_listener(leptos::ev::pointerout, |ev| {
+        if leaving(&ev, ev.related_target()) {
+            hide()
+        }
+    });
+    let focus = window_event_listener(leptos::ev::focusin, |ev| show(ev.target()));
+    let blur = window_event_listener(leptos::ev::focusout, |_| hide());
+    let down = window_event_listener(leptos::ev::pointerdown, |_| hide());
+    let keys = window_event_listener(leptos::ev::keydown, |ev| {
+        if ev.key() == "Escape" {
+            hide()
+        }
+    });
+    // Scrolling moves the anchor; just hide (capture phase sees every
+    // scroller). Lives as long as the app root, so the closure is leaked.
+    if let Some(w) = platform::window() {
+        let cb = wasm_bindgen::closure::Closure::<dyn Fn()>::new(hide);
+        let opts = web_sys::AddEventListenerOptions::new();
+        opts.set_capture(true);
+        opts.set_passive(true);
+        let _ = w.add_event_listener_with_callback_and_add_event_listener_options(
+            "scroll",
+            cb.as_ref().unchecked_ref(),
+            &opts,
+        );
+        cb.forget();
+    }
     on_cleanup(move || {
         over.remove();
+        out.remove();
         focus.remove();
+        blur.remove();
+        down.remove();
+        keys.remove();
     });
 }
 
