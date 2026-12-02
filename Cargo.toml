@@ -89,6 +89,18 @@ tokio-util = { version = "0.7", features = ["io"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
 
 # Size-optimised profile for the wasm web client (selected by apps/ui/Trunk.toml).
+# Keep debug builds (and the ~35 integration-test binaries) small: full debug
+# info for our own crates, none for dependencies. Cuts disk writes and the
+# size of target/ by a large factor.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.test]
+debug = "line-tables-only"
+
 [profile.wasm-release]
 inherits = "release"
 opt-level = "z"
