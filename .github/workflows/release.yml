@@ -8,7 +8,8 @@
 #   * uploads them plus the updater manifest `latest.json` to a DRAFT GitHub
 #     release (review it, then publish it by hand),
 #   * builds and pushes the server image to ghcr.io/<owner>/<repo>-server.
-# Publishing the release (job `beta-channel`) also copies its latest.json to
+# Publishing the release (job `beta-channel`) removes the .sig assets (the
+# signatures are inside latest.json) and copies its latest.json to
 # the rolling `channel-beta` release that the desktop beta channel reads; the
 # stable channel reads `releases/latest/download/latest.json`, which GitHub
 # resolves to the newest published non-pre-release.
@@ -179,6 +180,15 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ github.event.release.tag_name }}
     steps:
+      # The updater reads signatures from latest.json, so the separate .sig
+      # files only clutter the download list.
+      - name: Remove .sig assets from the published release
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json assets --jq '.assets[].name | select(endswith(".sig"))' |
+            while read -r a; do gh release delete-asset "$TAG" "$a" -y; done
+
       - name: Copy latest.json to the rolling channel-beta release
         shell: bash
         run: |
