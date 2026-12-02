@@ -14,6 +14,10 @@
 # the app's updater requires (requireSignedVersion); `tauri signer sign`'s don't.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
+# cargo-installed tools (tauri-cli 2.13, cargo-xwin) win over distro packages.
+export PATH=$HOME/.cargo/bin:$PATH
+# Older tauri-cli releases don't put the version in updater signatures.
+tauri_min=2.13.0
 cd "$repo"
 version=$(jq -r .version apps/desktop/tauri.conf.json)
 out=$repo/dist/release/$version
@@ -30,6 +34,9 @@ build() {
   for t in xwin tauri; do # cargo subcommands (may live in ~/.cargo/bin only)
     cargo "$t" --version >/dev/null 2>&1 || { echo "missing: cargo-$t" >&2; exit 1; }
   done
+  local tv; tv=$(cargo tauri --version | awk '{print $2}')
+  [ "$(printf '%s\n' "$tauri_min" "$tv" | sort -V | head -n1)" = "$tauri_min" ] ||
+    { echo "tauri-cli $tv is too old (need $tauri_min): cargo install tauri-cli --version $tauri_min --locked" >&2; exit 1; }
   local key=${TAURI_SIGNING_PRIVATE_KEY_PATH:-$HOME/.config/miackalvin/updater.key}
   if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
     TAURI_SIGNING_PRIVATE_KEY=$(cat "$key")
@@ -68,6 +75,10 @@ build() {
 
 publish() {
   ls "$out"/*.AppImage.sig "$out"/*.exe.sig >/dev/null 2>&1 || { echo "run '$0 build' first" >&2; exit 1; }
+  for f in "$out"/*.sig; do
+    base64 -d <"$f" | grep -q "version:$version" ||
+      { echo "$f isn't bound to version $version (rebuild with tauri-cli >= $tauri_min)" >&2; exit 1; }
+  done
   local base=https://github.com/$gh_repo/releases/download/$tag
   sig() { cat "$out/$1.sig"; }
   local appimage exe
