@@ -68,8 +68,33 @@ jobs:
           echo "version=$tag" >>"$GITHUB_OUTPUT"
           case $tag in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac >>"$GITHUB_OUTPUT"
 
-  desktop:
+  # One draft release for every desktop job to upload into. (Letting each job
+  # look the draft up by tag made duplicates: GitHub's API doesn't reliably
+  # list drafts.)
+  draft:
     needs: preflight
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      id: ${{ steps.r.outputs.id }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - id: r
+        shell: bash
+        run: |
+          set -euo pipefail
+          id=$(gh api -X POST "repos/$GH_REPO/releases" \
+            -f tag_name="$GITHUB_REF_NAME" -f name="Miackalvin $GITHUB_REF_NAME" \
+            -F draft=true -F prerelease=${{ needs.preflight.outputs.prerelease }} \
+            -f body="Desktop apps for Linux, Windows and macOS, plus the server image \`ghcr.io/${GH_REPO,,}-server:${{ needs.preflight.outputs.version }}\`. Installed desktop apps update themselves from this release." \
+            --jq .id)
+          echo "id=$id" >>"$GITHUB_OUTPUT"
+
+  desktop:
+    needs: [preflight, draft]
     permissions:
       contents: write # create the draft release and upload assets
     strategy:
@@ -124,14 +149,7 @@ jobs:
           projectPath: apps/desktop
           tauriScript: cargo tauri
           args: ${{ matrix.args }}
-          tagName: ${{ github.ref_name }}
-          releaseName: Miackalvin ${{ github.ref_name }}
-          releaseBody: |
-            Desktop apps for Linux, Windows and macOS, plus the server image
-            `ghcr.io/${{ github.repository }}-server:${{ needs.preflight.outputs.version }}`.
-            Installed desktop apps update themselves from this release once it is published.
-          releaseDraft: true
-          prerelease: ${{ needs.preflight.outputs.prerelease == 'true' }}
+          releaseId: ${{ needs.draft.outputs.id }}
           # also generate and upload the updater manifest (latest.json) with
           # every platform's signed artifact
           uploadUpdaterJson: true
