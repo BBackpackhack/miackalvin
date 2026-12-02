@@ -1,0 +1,25 @@
+# cargo-audit reads the whole Cargo.lock, including optional crates that are
+# never compiled; cargo-deny (CI, deny.toml) checks the real build graph.
+# Every ignore here is justified in deny.toml or below, and in
+# docs/security/audit-2026-12.md ("Supply chain").
+[advisories]
+ignore = [
+    # Same as deny.toml: unreachable with our X25519-only MLS ciphersuite /
+    # stable toolchain; pinned by openmls_rust_crypto 0.5 / hpke-rs 0.6.
+    "RUSTSEC-2026-0207", # libcrux-sha3 incremental SHAKE
+    "RUSTSEC-2026-0208", # libcrux-sha3 AVX2 SHAKE-256 panic
+    "RUSTSEC-2026-0212", # libcrux-secrets aarch64 select
+    "RUSTSEC-2026-0387", # crypto-bigint 0.5 timing (P-256, unused)
+    "RUSTSEC-2026-0620", # curve25519-dalek AVX-512 backend (nightly only)
+    # In Cargo.lock only, never compiled (`cargo tree -i <crate>` is empty):
+    # hpke-rs-libcrux is an optional backend of hpke-rs we don't enable …
+    "RUSTSEC-2026-0209", # libcrux-aesgcm AAD length
+    "RUSTSEC-2026-0211", # libcrux-aesgcm tag check timing
+    "RUSTSEC-2026-0124", # libcrux-chacha20poly1305 panic
+    "RUSTSEC-2026-0330", # libcrux-kem short seed panic
+    "RUSTSEC-2026-0331", # libcrux-kem short key panic
+    # … and sqlx's sqlite/mysql drivers (we build sqlx with postgres only).
+    "RUSTSEC-2026-0459", # libsqlite3-sys (sqlx-sqlite)
+    "RUSTSEC-2023-0071", # rsa 0.9 Marvin (sqlx-mysql)
+]
+informational_warnings = ["unmaintained", "unsound"]
