@@ -79,10 +79,10 @@ jobs:
             args: "--bundles appimage,deb,rpm"
           - platform: windows-2022
             args: "--bundles nsis,msi"
-          - platform: macos-14
+          - platform: macos-latest
             args: "--target aarch64-apple-darwin --bundles app,dmg"
             rust_target: aarch64-apple-darwin
-          - platform: macos-14
+          - platform: macos-latest
             args: "--target x86_64-apple-darwin --bundles app,dmg"
             rust_target: x86_64-apple-darwin
     runs-on: ${{ matrix.platform }}
