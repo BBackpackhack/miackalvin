@@ -53,6 +53,8 @@ pub enum SettingsSection {
     Language,
     // ── admin workstream: bot developer portal ──
     Applications,
+    // desktop auto-updates (desktop app only)
+    Updates,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

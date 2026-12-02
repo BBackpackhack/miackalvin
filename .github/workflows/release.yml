@@ -1,0 +1,193 @@
+# Release pipeline.
+#
+# Push a tag `vX.Y.Z` (or a pre-release `vX.Y.Z-beta.N`) whose version matches
+# apps/desktop/tauri.conf.json → this workflow
+#   * builds the web UI (trunk) and the desktop bundles for Linux (AppImage,
+#     deb, rpm), Windows (NSIS, MSI) and macOS (dmg, Apple Silicon + Intel),
+#     with updater artifacts signed by TAURI_SIGNING_PRIVATE_KEY,
+#   * uploads them plus the updater manifest `latest.json` to a DRAFT GitHub
+#     release (review it, then publish it by hand),
+#   * builds and pushes the server image to ghcr.io/<owner>/<repo>-server.
+# Publishing the release (job `beta-channel`) also copies its latest.json to
+# the rolling `channel-beta` release that the desktop beta channel reads; the
+# stable channel reads `releases/latest/download/latest.json`, which GitHub
+# resolves to the newest published non-pre-release.
+#
+# Required secrets: TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+# (scripts/gen-updater-key.sh prints the steps).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  TAURI_CLI_VERSION: "2.13.0"
+  TRUNK_VERSION: "0.21.14"
+
+jobs:
+  preflight:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - id: v
+        name: Tag matches the app version; updater key and repository are configured
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=${GITHUB_REF_NAME#v}
+          conf=$(jq -r .version apps/desktop/tauri.conf.json)
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' apps/desktop/Cargo.toml | head -n1)
+          [ "$tag" = "$conf" ] || { echo "::error::tag v$tag != tauri.conf.json version $conf"; exit 1; }
+          [ "$tag" = "$cargo" ] || { echo "::error::tag v$tag != apps/desktop/Cargo.toml version $cargo"; exit 1; }
+          pubkey=$(jq -r .plugins.updater.pubkey apps/desktop/tauri.conf.json)
+          if ! printf '%s' "$pubkey" | base64 -d 2>/dev/null | grep -q '^untrusted comment: minisign public key'; then
+            echo "::error::plugins.updater.pubkey in tauri.conf.json is still a placeholder (run scripts/gen-updater-key.sh)"; exit 1
+          fi
+          endpoint=$(jq -r '.plugins.updater.endpoints[0]' apps/desktop/tauri.conf.json)
+          case $endpoint in
+            "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json") ;;
+            *) echo "::error::plugins.updater.endpoints[0] must be https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json (is $endpoint)"; exit 1 ;;
+          esac
+          [ -n "${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && 'set' || '' }}" ] || { echo "::error::secret TAURI_SIGNING_PRIVATE_KEY is not set"; exit 1; }
+          echo "version=$tag" >>"$GITHUB_OUTPUT"
+          case $tag in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac >>"$GITHUB_OUTPUT"
+
+  desktop:
+    needs: preflight
+    permissions:
+      contents: write # create the draft release and upload assets
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04 # oldest glibc we support for the AppImage
+            args: "--bundles appimage,deb,rpm"
+          - platform: windows-2022
+            args: "--bundles nsis,msi"
+          - platform: macos-14
+            args: "--target aarch64-apple-darwin --bundles app,dmg"
+            rust_target: aarch64-apple-darwin
+          - platform: macos-14
+            args: "--target x86_64-apple-darwin --bundles app,dmg"
+            rust_target: x86_64-apple-darwin
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libasound2-dev libopus-dev patchelf rpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown${{ matrix.rust_target && format(',{0}', matrix.rust_target) || '' }}
+
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            apps/desktop -> target
+          key: release-${{ matrix.rust_target || matrix.platform }}
+
+      - name: Install trunk and tauri-cli
+        shell: bash
+        run: |
+          cargo install trunk --version "$TRUNK_VERSION" --locked
+          cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked
+
+      # `beforeBuildCommand` (cd ui && trunk build --release) builds the web UI.
+      - uses: tauri-apps/tauri-action@v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: apps/desktop
+          tauriScript: cargo tauri
+          args: ${{ matrix.args }}
+          tagName: ${{ github.ref_name }}
+          releaseName: Miackalvin ${{ github.ref_name }}
+          releaseBody: |
+            Desktop apps for Linux, Windows and macOS, plus the server image
+            `ghcr.io/${{ github.repository }}-server:${{ needs.preflight.outputs.version }}`.
+            Installed desktop apps update themselves from this release once it is published.
+          releaseDraft: true
+          prerelease: ${{ needs.preflight.outputs.prerelease == 'true' }}
+          # also generate and upload the updater manifest (latest.json) with
+          # every platform's signed artifact
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
+
+  server-image:
+    needs: preflight
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}-server
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ needs.preflight.outputs.prerelease == 'false' }}
+            type=raw,value=latest,enable=${{ needs.preflight.outputs.prerelease == 'false' }}
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: deploy/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Runs when a (draft) release is published: point the beta channel at it.
+  beta-channel:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Copy latest.json to the rolling channel-beta release
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          gh release download "$TAG" --pattern latest.json --dir "$dir"
+          if ! gh release view channel-beta >/dev/null 2>&1; then
+            gh release create channel-beta --prerelease --latest=false \
+              --title "Beta update channel" \
+              --notes "Rolling pointer for the desktop app's beta update channel. Don't delete; install from the versioned releases instead."
+          fi
+          gh release upload channel-beta "$dir/latest.json" --clobber

@@ -18,5 +18,7 @@ pub mod voice;
 pub mod admin;
 pub mod channel_settings;
 pub mod guild_settings;
+// desktop auto-updates: update pill + Settings → Updates
+pub mod update;
 
 pub use shell::channel_icon as sidebar_icon;
