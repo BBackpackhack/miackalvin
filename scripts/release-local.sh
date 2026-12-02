@@ -7,7 +7,7 @@
 #   scripts/release-local.sh build     # signed bundles → dist/release/<version>/
 #   scripts/release-local.sh publish   # write latest.json, create/update the GitHub release
 #
-# Needs: rustup target x86_64-pc-windows-msvc, cargo-xwin, makensis (AUR: nsis),
+# Needs: docker (AppImage), rustup target x86_64-pc-windows-msvc, cargo-xwin, makensis (AUR: nsis),
 # clang + lld + llvm (llvm-rc), trunk, cargo-tauri, gh.
 # `build` asks for the updater key password (key: ~/.config/miackalvin/updater.key).
 # The bundler signs during the build: its signatures carry the version, which
@@ -47,9 +47,17 @@ build() {
   export TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
   rm -rf "$out"; mkdir -p "$out"
   local tdir=$repo/target/desktop
-  # NO_STRIP: linuxdeploy's bundled strip can't read the newer libraries on
-  # rolling distros.
-  (cd apps/desktop && NO_STRIP=true CARGO_TARGET_DIR=$tdir cargo tauri build --bundles appimage)
+  # AppImage: built in an Ubuntu 22.04 container (deploy/release-linux.Dockerfile)
+  # so it runs on older distros and bundles the WebKitGTK we test against.
+  local img=miackalvin-release-linux cache=$HOME/.cache/miackalvin-build
+  docker image inspect "$img" >/dev/null 2>&1 ||
+    docker build -t "$img" -f deploy/release-linux.Dockerfile deploy
+  mkdir -p "$cache/registry" "$cache/home"
+  docker run --rm --user "$(id -u):$(id -g)" \
+    -v "$repo:/src" -v "$cache/registry:/opt/cargo/registry" -v "$cache/home:/home/build" \
+    -e HOME=/home/build -e CARGO_TARGET_DIR=/src/target/desktop-linux \
+    -e TAURI_SIGNING_PRIVATE_KEY -e TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
+    -w /src/apps/desktop "$img" cargo tauri build --bundles appimage
   # Distro NSIS packages ship only amd64 stubs; Tauri's installer is x86, so
   # point makensis at the official Windows distribution's stubs and plugins.
   local nsis=$HOME/.cache/tauri/nsis-win/nsis-3.11
@@ -68,7 +76,7 @@ build() {
   chmod +x "$shim/makensis"
   (cd apps/desktop && PATH=$shim:$PATH CARGO_TARGET_DIR=$tdir cargo tauri build \
     --runner "$(command -v cargo-xwin || echo "$HOME/.cargo/bin/cargo-xwin")" --target x86_64-pc-windows-msvc --bundles nsis)
-  cp "$tdir"/release/bundle/appimage/*_"$version"_*.AppImage{,.sig} \
+  cp "$repo"/target/desktop-linux/release/bundle/appimage/*_"$version"_*.AppImage{,.sig} \
      "$tdir"/x86_64-pc-windows-msvc/release/bundle/nsis/*_"$version"_*-setup.exe{,.sig} "$out"/
   ls -lh "$out"
 }
