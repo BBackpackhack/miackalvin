@@ -149,10 +149,16 @@ async fn put_onboarding(
     )?;
     let mut v = Validator::new();
     let role_ids = validate_shape(&ob, &mut v);
-    // Roles: in this guild, not @everyone, not bot-managed, below the actor.
+    // Roles: in this guild, not @everyone, not bot-managed, below the actor, and
+    // carrying only permissions the actor holds. Onboarding grants roles to
+    // members as a self-service action, so — exactly like a direct role grant
+    // (`roles::member_role_checks`) — the configurer must be allowed to hand out
+    // every permission the role carries. Checking only position would let a
+    // MANAGE_GUILD moderator wire an ADMINISTRATOR role into a prompt and have
+    // any member self-escalate by completing onboarding.
     if !role_ids.is_empty() {
-        let rows: Vec<(uuid::Uuid, i32, bool)> = sqlx::query_as(
-            "SELECT id, position, managed FROM roles WHERE guild_id = $1 AND id = ANY($2)",
+        let rows: Vec<(uuid::Uuid, i32, bool, i64)> = sqlx::query_as(
+            "SELECT id, position, managed, permissions FROM roles WHERE guild_id = $1 AND id = ANY($2)",
         )
         .bind(g.0)
         .bind(role_ids.iter().map(|r| r.0).collect::<Vec<_>>())
@@ -167,19 +173,27 @@ async fn put_onboarding(
                 None => {
                     v.fail("prompts.options.role_ids", "unknown role");
                 }
-                Some((_, _, true)) => {
+                Some((_, _, true, _)) => {
                     v.fail(
                         "prompts.options.role_ids",
                         "managed roles cannot be granted",
                     );
                 }
-                Some((_, pos, _)) if !access.is_owner() && *pos >= highest => {
+                Some((_, pos, _, _)) if !access.is_owner() && *pos >= highest => {
                     v.fail(
                         "prompts.options.role_ids",
                         "roles must be below your highest role",
                     );
                 }
-                _ => {}
+                Some((_, _, _, perms)) => {
+                    let role_perms = Permissions::from_bits_truncate(*perms as u64);
+                    if crate::api::roles::can_grant(&access, role_perms).is_err() {
+                        v.fail(
+                            "prompts.options.role_ids",
+                            "you cannot grant a role with permissions you don't have",
+                        );
+                    }
+                }
             }
         }
     }
