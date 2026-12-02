@@ -44,6 +44,12 @@ pub async fn build_state(config: Config, opts: &BuildOptions) -> anyhow::Result<
             crate::util::random_bytes(32)
         }
     };
+    // Prime the timing-equalisation dummy hash so the first unknown-user login
+    // costs the same as a real one (no enumeration oracle). See MK-02.
+    crate::auth::password::warm_dummy_hash(
+        config.security.argon2_memory_kib,
+        config.security.argon2_iterations,
+    );
     let storage: Arc<dyn crate::media::Storage> =
         Arc::new(FsStorage::new(config.storage.path.clone())?);
     seed_instance(&db, &config).await?;
