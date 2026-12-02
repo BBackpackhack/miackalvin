@@ -29,6 +29,8 @@ mod tray;
 mod updater;
 mod voice;
 #[cfg(target_os = "linux")]
+mod wayland_ptt;
+#[cfg(target_os = "linux")]
 mod webkit;
 
 use keychain::{Keychain, KeychainStatus};
@@ -40,6 +42,15 @@ pub const PTT_EVENT: &str = "ptt";
 
 #[derive(Default)]
 struct PttState(Mutex<Option<Shortcut>>);
+
+/// The active Wayland portal binding and the accelerator it was bound with.
+#[cfg(target_os = "linux")]
+type PortalHandle = (wayland_ptt::PortalPtt, String);
+#[cfg(not(target_os = "linux"))]
+type PortalHandle = ((), String);
+
+#[derive(Default)]
+struct PortalPttState(tokio::sync::Mutex<Option<PortalHandle>>);
 
 /// Keychain access can block (D-Bus round trips, an unlock prompt), so it
 /// runs on the blocking pool rather than the main (UI) thread.
@@ -87,20 +98,50 @@ async fn keychain_status(kc: tauri::State<'_, Arc<Keychain>>) -> Result<Keychain
 /// accelerator is rejected without touching the current registration; if
 /// registering a valid one fails (e.g. taken by another app) the previous
 /// shortcut is restored.
+/// Register (or clear with `None`) the global push-to-talk shortcut. Under a
+/// Wayland session the XDG GlobalShortcuts portal is used (the compositor may
+/// ask the user to confirm); otherwise — or if the portal is unavailable —
+/// an X11 key grab.
 #[tauri::command]
-fn set_ptt_shortcut(
+async fn set_ptt_shortcut(
     app: AppHandle,
     state: tauri::State<'_, PttState>,
+    portal: tauri::State<'_, PortalPttState>,
     accelerator: Option<String>,
 ) -> Result<(), String> {
-    let wanted: Option<Shortcut> = match accelerator
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        Some(acc) => Some(acc.parse().map_err(|e| format!("invalid shortcut: {e}"))?),
+    let acc = accelerator
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let wanted: Option<Shortcut> = match acc.as_deref() {
+        Some(a) => Some(a.parse().map_err(|e| format!("invalid shortcut: {e}"))?),
         None => None,
     };
+    #[cfg(target_os = "linux")]
+    if wayland_ptt::wanted() {
+        let mut slot = portal.0.lock().await;
+        if slot.as_ref().map(|(_, a)| a) == acc.as_ref() {
+            return Ok(());
+        }
+        slot.take();
+        match acc.as_deref() {
+            None => return set_x11_ptt(&app, &state, None),
+            Some(a) => match wayland_ptt::bind(app.clone(), a, PTT_EVENT).await {
+                Ok(p) => {
+                    *slot = Some((p, a.to_string()));
+                    // Don't also grab the key on X11.
+                    return set_x11_ptt(&app, &state, None);
+                }
+                Err(e) => log::warn!("push-to-talk: {e}; falling back to an X11 key grab"),
+            },
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = &portal;
+    set_x11_ptt(&app, &state, wanted)
+}
+
+/// X11 / Windows / macOS global shortcut via `tauri-plugin-global-shortcut`.
+fn set_x11_ptt(app: &AppHandle, state: &PttState, wanted: Option<Shortcut>) -> Result<(), String> {
     let mut current = state.0.lock().map_err(|_| "lock poisoned")?;
     if *current == wanted {
         return Ok(());
@@ -239,6 +280,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(navigation_guard())
         .manage(PttState::default())
+        .manage(PortalPttState::default())
         .manage(Arc::new(Keychain::new(self_test.is_some())))
         .manage(Arc::new(voice::VoiceHost::new(voice_backend(self_test))));
 

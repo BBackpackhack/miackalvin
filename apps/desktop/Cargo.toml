@@ -55,6 +55,7 @@ url = "2"
 log = "0.4"
 base64 = "0.22"
 futures-util = "0.3"
+tokio = { version = "1", features = ["macros", "sync"] }
 # auto-updates (src/updater.rs): channel-aware version comparison, release dates.
 semver = "1"
 time = { version = "0.3", features = ["formatting"] }
@@ -70,6 +71,8 @@ ureq = { version = "3", optional = true, default-features = false, features = ["
 minisign = { version = "0.7", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Wayland global push-to-talk via the XDG GlobalShortcuts portal.
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "global_shortcuts"] }
 webkit2gtk = { version = "2", features = ["v2_40"] }
 linux-keyutils = "0.2"
 # self-test only: synthesise key presses on the (Xvfb) display via XTEST.

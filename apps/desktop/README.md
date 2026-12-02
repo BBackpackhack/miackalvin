@@ -105,7 +105,10 @@ The `self-test` feature is never enabled for release bundles, and is inert witho
   2.54) ship without it: `getUserMedia` works but `RTCPeerConnection` does not exist. The app then uses the
   native voice engine (audio only; see *Voice engines*). The self-test reports the missing WebRTC as SKIP
   (`MIACKALVIN_SELF_TEST_REQUIRE_WEBRTC=1` turns it into a failure).
-* **Global push-to-talk** uses X11 key grabs. Under Wayland they only fire while an XWayland window has focus;
-  a Wayland-native implementation (XDG GlobalShortcuts portal) is not done yet.
+* **Global push-to-talk**: under a Wayland session it is bound through the XDG GlobalShortcuts portal
+  (KDE Plasma 6, GNOME 48+, Hyprland…). The compositor may ask you to confirm the shortcut the first time,
+  and you can change the key in its settings. Without a Wayland display or portal, or with
+  `MIACKALVIN_PTT_BACKEND=x11`, it falls back to an X11 key grab. The portal path isn't covered by the
+  headless self-test, which has no compositor.
 * **Tray** needs `libayatana-appindicator3` (or `libappindicator3`) at runtime. The unread / mention state is
   drawn into the tray icon because AppIndicator has no tooltips.
