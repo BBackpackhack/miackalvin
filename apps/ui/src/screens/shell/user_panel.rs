@@ -84,11 +84,13 @@ pub fn UserPanel() -> impl IntoView {
                     let avatar = u.avatar.as_ref().and_then(|a| media(&a.key));
                     let shown = u.shown_name().to_string();
                     let username = u.username.clone();
+                    let (name_css, name_cls) = crate::logic::format::name_style(&u.name_style, None);
+                    let deco = u.avatar_decoration;
                     view! {
                         <button class="user-chip" aria-label=t!("user.set_status") on:click=status_menu>
-                            <Avatar name=shown.clone() src=avatar size=34 status=Some(status()) hue=hue_of(&u.id.0)/>
+                            <Avatar name=shown.clone() src=avatar size=34 status=Some(status()) hue=hue_of(&u.id.0) decoration=Signal::derive(move || crate::screens::modals::profile::decoration_url(deco))/>
                             <div class="names">
-                                <div class="display ellipsis">{shown}</div>
+                                <div class=format!("display ellipsis {name_cls}") style=name_css>{shown}</div>
                                 <div class="handle ellipsis">{move || crate::components::status_label(status())}" · @"{username.clone()}</div>
                             </div>
                         </button>

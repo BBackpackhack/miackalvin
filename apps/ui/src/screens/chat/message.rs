@@ -63,7 +63,12 @@ fn author_style(ctx: &AppCtx, m: &Message) -> (String, String) {
     let role = m
         .guild_id
         .and_then(|g| ctx.peek(|s| s.member_color(g, m.author.id)));
-    format::name_style(&m.author.name_style, role.as_ref())
+    // The live user (profile edits show on old messages too), else the
+    // author snapshot the message carries.
+    let style = ctx
+        .peek(|s| s.user(m.author.id).map(|u| u.name_style.clone()))
+        .unwrap_or_else(|| m.author.name_style.clone());
+    format::name_style(&style, role.as_ref())
 }
 
 fn open_popout(ctx: AppCtx, m: &Message, ev: &web_sys::MouseEvent) {
@@ -137,6 +142,14 @@ fn UserMessage(
         .filter(|a| a.animated)
         .and_then(|a| media(&a.key));
     let editing = move || ctx.ui.editing.get() == Some(id);
+    let author_id = msg.author.id;
+    let author_snapshot = msg.author.avatar_decoration;
+    let author_decoration = move || {
+        ctx.store(miackalvin_client_core::store::Slices::USERS, |s| {
+            s.user(author_id).map(|u| u.avatar_decoration)
+        })
+        .unwrap_or(author_snapshot)
+    };
     let text = ctx.peek(|s| match s.message_text(&msg) {
         MessageText::Plain(t) => (t.to_string(), false),
         MessageText::Decrypted(b) => (b.content.clone(), false),
@@ -240,7 +253,7 @@ fn UserMessage(
                     let m = m_popout.clone();
                     view! {
                         <span role="button" tabindex="-1" aria-hidden="true" on:click=move |ev| open_popout(ctx, &m, &ev)>
-                            <Avatar name=name.clone() src=avatar.clone() animated_src=animated.clone() size=40 hue=format::hue_of(&msg.author.id.0)/>
+                            <Avatar name=name.clone() src=avatar.clone() animated_src=animated.clone() size=40 hue=format::hue_of(&msg.author.id.0) decoration=Signal::derive(move || crate::screens::modals::profile::decoration_url(author_decoration()))/>
                         </span>
                     }.into_any()
                 } else {

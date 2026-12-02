@@ -95,7 +95,9 @@
   cursor: pointer;
   border: 0;
   padding: 0;
-  background: none;
+  /* colour only: `background: none` would also wipe a .name-gradient's
+     gradient (this sheet loads later), leaving its transparent text unpainted */
+  background-color: transparent;
   font-size: 0.98rem;
 }
 .message-author:hover { text-decoration: underline; }
@@ -177,9 +179,8 @@ html[data-density="compact"] .message:not(.head) .message-body::before { content
 .message-toolbar {
   position: absolute;
   right: var(--sp-4);
-  /* Floats over the row's top edge. Rows must not clip paint (no
-     content-visibility / contain: paint): newer WebKitGTK then also drops
-     background-clip:text, so gradient names vanish. */
+  /* Floats over the row's top edge; rows must not clip paint (no
+     content-visibility / contain: paint) or it gets cut off. */
   top: -16px;
   z-index: 3;
   display: none;

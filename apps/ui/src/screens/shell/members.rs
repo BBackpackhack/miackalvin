@@ -75,6 +75,7 @@ fn MemberRow(guild: GuildId, user: UserId, offline: bool) -> impl IntoView {
                     s.member_color(guild, user),
                     owner,
                     m.user.is_bot(),
+                    m.user.avatar_decoration,
                 ))
             },
         )
@@ -87,7 +88,7 @@ fn MemberRow(guild: GuildId, user: UserId, offline: bool) -> impl IntoView {
         })
     };
     move || {
-        data().map(|(name, avatar, style, role_color, owner, bot)| {
+        data().map(|(name, avatar, style, role_color, owner, bot, deco)| {
             let (css, cls) = name_style(&style, role_color.as_ref());
             view! {
                 <button
@@ -106,7 +107,7 @@ fn MemberRow(guild: GuildId, user: UserId, offline: bool) -> impl IntoView {
                     // community: user context menu (profile, friend, block, copy, report)
                     on:contextmenu=move |ev| crate::screens::community::social::open_user_menu(ctx, user, Some(guild), &ev)
                 >
-                    <Avatar name=name.clone() src=avatar.and_then(|k| media(&k)) size=32 status=Some(status()) hue=hue_of(&user.0)/>
+                    <Avatar name=name.clone() src=avatar.and_then(|k| media(&k)) size=32 status=Some(status()) hue=hue_of(&user.0) decoration=Signal::derive(move || crate::screens::modals::profile::decoration_url(deco))/>
                     <div class="grow" style="min-width:0">
                         <div class="row" style="gap:4px">
                             <span class=format!("member-name ellipsis {cls}") style=css>{name}</span>

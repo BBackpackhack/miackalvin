@@ -35,6 +35,45 @@ pub fn use_catalog() -> RwSignal<Option<CosmeticsCatalog>> {
     sig
 }
 
+thread_local! {
+    static SHARED_CATALOG: std::cell::OnceCell<ArcRwSignal<Option<CosmeticsCatalog>>> =
+        const { std::cell::OnceCell::new() };
+}
+
+/// One app-wide catalogue signal (fetched once), for the many avatars that
+/// show decorations.
+fn shared_catalog() -> ArcRwSignal<Option<CosmeticsCatalog>> {
+    SHARED_CATALOG.with(|cell| {
+        cell.get_or_init(|| {
+            let sig = ArcRwSignal::new(CATALOG.with(|c| c.borrow().clone()));
+            if sig.get_untracked().is_none()
+                && let Some(c) = use_app().client()
+            {
+                let s = sig.clone();
+                leptos::task::spawn_local(async move {
+                    if let Ok(cat) = c.http().cosmetics().await {
+                        CATALOG.with(|c| *c.borrow_mut() = Some(cat.clone()));
+                        s.set(Some(cat));
+                    }
+                });
+            }
+            sig
+        })
+        .clone()
+    })
+}
+
+/// Image URL of a user's equipped avatar decoration (reactive: fills in once
+/// the catalogue has loaded).
+pub fn decoration_url(id: Option<miackalvin_proto::DecorationId>) -> Option<String> {
+    let id = id?;
+    shared_catalog().with(|c| {
+        c.as_ref()
+            .and_then(|c| c.decorations.iter().find(|e| e.id == id))
+            .and_then(|d| media(&d.image.key))
+    })
+}
+
 /// Everything the profile card renders (live preview uses the same type).
 #[derive(Clone, Debug, PartialEq)]
 pub struct CardData {
