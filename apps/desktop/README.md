@@ -13,7 +13,18 @@ cargo tauri dev          # runs `trunk serve` for the UI on :1420
 cargo tauri build        # release bundles (deb/AppImage/rpm, msi/nsis, dmg)
 ```
 
-Before releasing, generate an updater key pair with `cargo tauri signer generate`, put the public key in `tauri.conf.json` → `plugins.updater.pubkey`, and keep the private key for CI signing (`createUpdaterArtifacts` makes `cargo tauri build` fail without `TAURI_SIGNING_PRIVATE_KEY`).
+## Releasing & auto-updates
+
+Installed desktop apps update themselves from the **project's GitHub releases**, not from the instance they connect to (self-hosted instances can't sign builds). The shell does the check, download, signature verification and install itself, through the `update_*` commands; the webview can't call the updater plugin directly. Checks run 30 s after start and every 6 h, on the stable or beta channel, and can be turned off in Settings. A downloaded update installs only when the user clicks "Restart to update".
+
+One-time setup:
+1. `scripts/gen-updater-key.sh` generates the minisign key pair. The **private key stays outside the repo** (`~/.config/miackalvin/updater.key`). Paste the printed public key into `tauri.conf.json` → `plugins.updater.pubkey`.
+2. Replace `OWNER/REPO` in `plugins.updater.endpoints` with your GitHub repository.
+3. Add the repository secrets `TAURI_SIGNING_PRIVATE_KEY` (the private key file's contents) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+
+Until the public key is set, the updater stays disabled and the UI shows nothing.
+
+To release, bump the version in `tauri.conf.json` and `Cargo.toml`, then push a tag `vX.Y.Z` (or `vX.Y.Z-beta.N`). `.github/workflows/release.yml` builds signed bundles for Linux, Windows and macOS plus `latest.json` into a **draft** release, and pushes the server image to `ghcr.io/<owner>/<repo>-server`. Publishing the draft makes it live: stable reads `releases/latest`, and beta reads the rolling `channel-beta` release.
 
 This crate is excluded from the root Cargo workspace because it needs the system webview libraries.
 A plain `cargo build` loads `devUrl`; add `--features custom-protocol` (what `cargo tauri build` does) to embed `apps/ui/dist`.

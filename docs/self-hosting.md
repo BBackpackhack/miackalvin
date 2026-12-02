@@ -42,3 +42,6 @@ See `deploy/config.example.toml`. Any key can be set via `MIACKALVIN_<SECTION>__
 
 ## Upgrades
 Pull or rebuild the image and restart. Migrations run automatically at startup.
+
+## Desktop app updates
+The desktop apps update from the project's signed GitHub releases, not from your instance. Your server version and your users' desktop app versions are independent; the protocol is versioned (`PROTOCOL_VERSION`) so older clients get a clear error rather than misbehaving.
