@@ -228,7 +228,7 @@ async fn create_emoji(
     .bind(&req.name)
     .fetch_one(&mut *tx)
     .await?;
-    if count as usize >= limits::MAX_EMOJIS_PER_GUILD {
+    if count >= i64::from(state.config.limits.emojis_per_guild) {
         return Err(ApiError::bad_request("maximum number of emoji reached"));
     }
     if dup {
@@ -440,7 +440,7 @@ async fn create_sticker(
         .bind(g.0)
         .fetch_one(&mut *tx)
         .await?;
-    if count as usize >= limits::MAX_STICKERS_PER_GUILD {
+    if count >= i64::from(state.config.limits.stickers_per_guild) {
         return Err(ApiError::bad_request("maximum number of stickers reached"));
     }
     let up = crate::media::claim_upload(
@@ -626,7 +626,7 @@ pub(crate) async fn insert_sound(
             .bind(guild.map(|g| g.0))
             .fetch_one(&mut *tx)
             .await?;
-    if count as usize >= limits::MAX_SOUNDS_PER_GUILD {
+    if count >= i64::from(state.config.limits.sounds_per_guild) {
         return Err(ApiError::bad_request("maximum number of sounds reached"));
     }
     let up =

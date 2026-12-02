@@ -46,6 +46,12 @@ default_bitrate = 64000
 # provider = "tenor"
 # api_key = "..."
 
+# [limits]                      # custom expression caps (defaults shown)
+# emojis_per_guild = 1000
+# stickers_per_guild = 500
+# sounds_per_guild = 500
+# gifs_per_library = 5000
+
 [embeds]
 enabled = true
 max_fetch_bytes = 2097152

@@ -113,7 +113,7 @@ pub fn EmojiManager(guild: GuildId) -> impl IntoView {
         </div>
         <div class="row gs-toolbar">
             <Input value=filter placeholder=t!("common.search").to_string() icon=IconName::Search class="grow"/>
-            <span class="faint">{move || format!("{} / {}", emojis().len(), limits::MAX_EMOJIS_PER_GUILD)}</span>
+            <span class="faint">{move || format!("{} / {}", emojis().len(), expression_limits(ctx).emojis_per_guild)}</span>
         </div>
         <div class="expr-table" role="table">
             <div class="expr-head" role="row"><span>{t!("gs.image")}</span><span>{t!("gs.name")}</span><span>{t!("gs.emoji_roles")}</span><span>{t!("gs.uploaded_by")}</span><span></span></div>
@@ -253,7 +253,7 @@ pub fn StickerManager(guild: GuildId) -> impl IntoView {
             </div>
             <Button icon=IconName::Upload disabled=Signal::derive(move || !can_create(ctx, guild)) on_click=move |_| adding.set(true)>{t!("gs.sticker_upload")}</Button>
         </div>
-        <p class="faint">{move || format!("{} / {}", stickers().len(), limits::MAX_STICKERS_PER_GUILD)}</p>
+        <p class="faint">{move || format!("{} / {}", stickers().len(), expression_limits(ctx).stickers_per_guild)}</p>
         <div class="sticker-grid">
             <For each=stickers key=|s| s.id let:s>
                 <StickerTile guild=guild sticker=s/>
@@ -399,7 +399,7 @@ pub fn SoundManager(guild: GuildId) -> impl IntoView {
             </div>
             <Button icon=IconName::Upload disabled=Signal::derive(move || !can_create(ctx, guild)) on_click=move |_| adding.set(true)>{t!("gs.sound_upload")}</Button>
         </div>
-        <p class="faint">{move || format!("{} / {}", sounds().len(), limits::MAX_SOUNDS_PER_GUILD)}</p>
+        <p class="faint">{move || format!("{} / {}", sounds().len(), expression_limits(ctx).sounds_per_guild)}</p>
         <div class="sound-list">
             <For each=sounds key=|s| (s.id, s.name.clone(), s.emoji.clone().map(|e| e.key()), (s.volume * 100.0) as i32) let:s>
                 <SoundRow guild=guild sound=s/>
@@ -577,4 +577,13 @@ pub fn SoundUpload(
             </div>
         </Modal>
     }
+}
+
+/// This instance's expression caps (defaults until READY arrives).
+fn expression_limits(ctx: crate::state::AppCtx) -> miackalvin_proto::models::ExpressionLimits {
+    ctx.store(miackalvin_client_core::store::Slices::INSTANCE, |s| {
+        s.instance()
+            .map(|i| i.expression_limits)
+            .unwrap_or_default()
+    })
 }

@@ -123,7 +123,7 @@ async fn insert_gif(
     .bind(owner_guild)
     .fetch_one(&mut *tx)
     .await?;
-    if count as usize >= limits::MAX_GIFS_PER_LIBRARY {
+    if count >= i64::from(state.config.limits.gifs_per_library) {
         return Err(ApiError::bad_request("GIF library is full"));
     }
     let up = crate::media::claim_upload(&mut *tx, auth.user_id, req.upload_id, &[UploadKind::Gif])

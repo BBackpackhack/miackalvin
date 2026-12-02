@@ -30,6 +30,7 @@ pub async fn instance_info(state: &AppState) -> anyhow::Result<InstanceInfo> {
         voice_enabled: state.config.voice.enabled,
         icon: db::asset(row.try_get("icon_key")?, false),
         captcha_required: false,
+        expression_limits: state.config.limits,
         webauthn_rp_id: state
             .config
             .instance

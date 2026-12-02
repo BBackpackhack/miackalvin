@@ -302,6 +302,31 @@ pub struct InstanceInfo {
     pub icon: Option<Asset>,
     pub captcha_required: bool,
     pub webauthn_rp_id: String,
+    #[serde(default)]
+    pub expression_limits: ExpressionLimits,
+}
+
+/// How many custom expressions a guild (or GIF library) may hold on this
+/// instance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExpressionLimits {
+    pub emojis_per_guild: u32,
+    pub stickers_per_guild: u32,
+    pub sounds_per_guild: u32,
+    pub gifs_per_library: u32,
+}
+
+impl Default for ExpressionLimits {
+    fn default() -> Self {
+        use crate::limits::*;
+        Self {
+            emojis_per_guild: MAX_EMOJIS_PER_GUILD as u32,
+            stickers_per_guild: MAX_STICKERS_PER_GUILD as u32,
+            sounds_per_guild: MAX_SOUNDS_PER_GUILD as u32,
+            gifs_per_library: MAX_GIFS_PER_LIBRARY as u32,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

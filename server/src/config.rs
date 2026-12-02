@@ -21,6 +21,9 @@ pub struct Config {
     pub gifs: GifConfig,
     pub embeds: EmbedConfig,
     pub search: SearchConfig,
+    /// Expression caps (`[limits]`): emoji / stickers / sounds per guild,
+    /// GIFs per library.
+    pub limits: miackalvin_proto::models::ExpressionLimits,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -20,10 +20,12 @@ pub const NICKNAME_MAX: usize = 32;
 pub const MAX_GUILDS_PER_USER: usize = 200;
 pub const MAX_CHANNELS_PER_GUILD: usize = 500;
 pub const MAX_ROLES_PER_GUILD: usize = 250;
-pub const MAX_EMOJIS_PER_GUILD: usize = 500;
-pub const MAX_STICKERS_PER_GUILD: usize = 120;
-pub const MAX_SOUNDS_PER_GUILD: usize = 96;
-pub const MAX_GIFS_PER_LIBRARY: usize = 1000;
+// Defaults for the per-instance expression caps (`[limits]` in the server
+// config; clients read the live values from `InstanceInfo::expression_limits`).
+pub const MAX_EMOJIS_PER_GUILD: usize = 1000;
+pub const MAX_STICKERS_PER_GUILD: usize = 500;
+pub const MAX_SOUNDS_PER_GUILD: usize = 500;
+pub const MAX_GIFS_PER_LIBRARY: usize = 5000;
 pub const MAX_GROUP_DM_MEMBERS: usize = 25;
 pub const MAX_PINS_PER_CHANNEL: usize = 250;
 

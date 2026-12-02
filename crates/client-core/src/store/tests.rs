@@ -50,6 +50,7 @@ fn instance() -> InstanceInfo {
         icon: None,
         captcha_required: false,
         webauthn_rp_id: String::new(),
+        expression_limits: Default::default(),
     }
 }
 
