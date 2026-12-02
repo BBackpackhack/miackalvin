@@ -188,13 +188,23 @@ fn install_tooltip_placement() {
             return;
         };
         let label = el.get_attribute("data-tooltip").unwrap_or_default();
-        let (Some(l), Some(w)) = (layer(), platform::window()) else { return };
+        let (Some(l), Some(w)) = (layer(), platform::window()) else {
+            return;
+        };
         if label.trim().is_empty() {
             hide();
             return;
         }
-        let vw = w.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1024.0);
-        let vh = w.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(768.0);
+        let vw = w
+            .inner_width()
+            .ok()
+            .and_then(|v| v.as_f64())
+            .unwrap_or(1024.0);
+        let vh = w
+            .inner_height()
+            .ok()
+            .and_then(|v| v.as_f64())
+            .unwrap_or(768.0);
         l.set_text_content(Some(&label));
         let pos = el.get_attribute("data-tooltip-pos").unwrap_or_default();
         let _ = l.class_list().toggle_with_force("instant", pos == "right");
