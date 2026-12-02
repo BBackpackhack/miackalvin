@@ -189,6 +189,59 @@ pub struct UpdatePasskeyRequest {
     pub name: String,
 }
 
+// ─── desktop sign-in through the system browser ───────────────────────────
+//
+// 1. Desktop: `DesktopLoginStart { code_challenge = b64url(sha256(verifier)) }`
+//    → `DesktopLoginStarted { request_id, user_code, url }`; opens `url` in
+//    the system browser and shows `user_code`.
+// 2. Browser (signed in on the instance, e.g. with a passkey): the user types
+//    the `user_code` shown by the desktop → `DesktopLoginApprove` →
+//    `DesktopLoginApproved { redirect }` = `miackalvin://auth?…&code=…`.
+// 3. Desktop receives the deep link → `DesktopLoginExchange { request_id,
+//    code, code_verifier }` → `AuthResponse`.
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DesktopLoginStart {
+    /// base64url (no padding) of SHA-256 of the desktop's random verifier.
+    pub code_challenge: String,
+    #[serde(default)]
+    pub device_name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DesktopLoginStarted {
+    pub request_id: String,
+    /// Short code the desktop shows and the user types in the browser.
+    pub user_code: String,
+    /// Page to open in the system browser.
+    pub url: String,
+    pub expires_in_secs: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DesktopLoginInfo {
+    pub device_name: String,
+    pub expires_in_secs: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DesktopLoginApprove {
+    pub user_code: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DesktopLoginApproved {
+    /// `miackalvin://auth?request=…&code=…&instance=…` — hand back to the app.
+    pub redirect: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DesktopLoginExchange {
+    pub request_id: String,
+    pub code: String,
+    pub code_verifier: String,
+}
+
 // ─── users ────────────────────────────────────────────────────────────────
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

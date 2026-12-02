@@ -93,6 +93,15 @@ pub const AUTH_WEBAUTHN_LOGIN_FINISH: &str = "/auth/webauthn/login/finish";
 pub const AUTH_WEBAUTHN_CREDENTIALS: &str = "/auth/webauthn/credentials";
 /// PATCH `UpdatePasskeyRequest` → `PasskeyInfo`; DELETE `PasswordConfirm` → 204
 pub const AUTH_WEBAUTHN_CREDENTIAL: &str = "/auth/webauthn/credentials/{credential_id}";
+/// POST `DesktopLoginStart` → `DesktopLoginStarted` (public). Desktop app asks
+/// to sign in through the system browser (passkeys, SSO-style flows).
+pub const AUTH_DESKTOP_START: &str = "/auth/desktop/start";
+/// GET → `DesktopLoginInfo` (authenticated): what the browser is approving.
+pub const AUTH_DESKTOP_REQUEST: &str = "/auth/desktop/requests/{request_id}";
+/// POST `DesktopLoginApprove` → `DesktopLoginApproved` (authenticated, human).
+pub const AUTH_DESKTOP_APPROVE: &str = "/auth/desktop/requests/{request_id}/approve";
+/// POST `DesktopLoginExchange` → `AuthResponse` (public; PKCE-verified).
+pub const AUTH_DESKTOP_EXCHANGE: &str = "/auth/desktop/exchange";
 
 // ── users ──────────────────────────────────────────────────────────────────
 /// GET → `CurrentUser`; PATCH `UpdateProfileRequest` → `CurrentUser`

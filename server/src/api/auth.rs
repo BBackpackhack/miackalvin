@@ -28,6 +28,10 @@ pub fn router() -> Router<AppState> {
         .route(r::AUTH_TOTP_ENABLE, post(totp_enable))
         .route(r::AUTH_TOTP_DISABLE, post(totp_disable))
         .route(r::AUTH_PASSWORD, post(change_password))
+        .route(r::AUTH_DESKTOP_START, post(desktop_start))
+        .route(r::AUTH_DESKTOP_REQUEST, get(desktop_info))
+        .route(r::AUTH_DESKTOP_APPROVE, post(desktop_approve))
+        .route(r::AUTH_DESKTOP_EXCHANGE, post(desktop_exchange))
 }
 
 /// JSON body + session cookies (HttpOnly session, readable CSRF token).
@@ -682,4 +686,249 @@ async fn change_password(
         session::revoke_all(&state, auth.user_id, Some(auth.session_id)).await?;
     }
     Ok(no_content())
+}
+
+// ─── desktop sign-in through the system browser ───────────────────────────
+//
+// See `miackalvin_proto::rest::DesktopLoginStart`. Security properties:
+// * PKCE: only the app holding the verifier can redeem the deep-link code,
+//   so another app intercepting `miackalvin://auth` gets nothing.
+// * The user must type the code the desktop shows, so a phished approval
+//   link (an attacker's request sent to the victim) can't be approved blindly.
+// * One-time, 10-minute requests; 5 wrong user codes burn the request.
+
+const DESKTOP_KIND: &str = "desktop_login";
+const DESKTOP_TTL_SECS: i64 = 600;
+const DESKTOP_MAX_ATTEMPTS: i64 = 5;
+
+fn ticket_id(request_id: &str) -> String {
+    hex::encode(crate::util::sha256(request_id.as_bytes()))
+}
+
+fn b64url_sha256(s: &str) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(crate::util::sha256(s.as_bytes()))
+}
+
+fn normalize_user_code(c: &str) -> String {
+    c.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
+async fn desktop_start(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<DesktopLoginStart>,
+) -> ApiResult<axum::Json<DesktopLoginStarted>> {
+    state
+        .ratelimit
+        .enforce(&format!("desktop-login:{ip}"), quotas::LOGIN)?;
+    let ch = req.code_challenge.trim();
+    if ch.len() != 43
+        || !ch
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(ApiError::field(
+            "code_challenge",
+            "expected base64url SHA-256",
+        ));
+    }
+    let request_id = crate::util::random_token(24);
+    let code = crate::util::random_code(8).to_ascii_uppercase();
+    let user_code = format!("{}-{}", &code[..4], &code[4..]);
+    sqlx::query(
+        "INSERT INTO auth_tickets (id, user_id, kind, state, expires_at)
+         VALUES ($1, NULL, $2, $3, now() + make_interval(secs => $4::float8))",
+    )
+    .bind(ticket_id(&request_id))
+    .bind(DESKTOP_KIND)
+    .bind(serde_json::json!({
+        "challenge": ch,
+        "device_name": device_name(&req.device_name),
+        "user_code": normalize_user_code(&user_code),
+        "attempts": 0,
+    }))
+    .bind(DESKTOP_TTL_SECS as f64)
+    .execute(&state.db)
+    .await?;
+    let base = state.config.server.public_url.trim_end_matches('/');
+    Ok(axum::Json(DesktopLoginStarted {
+        url: format!("{base}/desktop-login?request={request_id}"),
+        request_id,
+        user_code,
+        expires_in_secs: DESKTOP_TTL_SECS as u32,
+    }))
+}
+
+/// Load a live desktop request's state (+ remaining seconds).
+async fn desktop_row(state: &AppState, request_id: &str) -> ApiResult<(serde_json::Value, i64)> {
+    let row: Option<(serde_json::Value, f64)> = sqlx::query_as(
+        "SELECT state, extract(epoch FROM expires_at - now())::float8 FROM auth_tickets
+         WHERE id = $1 AND kind = $2 AND expires_at > now()",
+    )
+    .bind(ticket_id(request_id))
+    .bind(DESKTOP_KIND)
+    .fetch_optional(&state.db)
+    .await?;
+    row.map(|(s, secs)| (s, secs.max(0.0) as i64))
+        .ok_or_else(|| ApiError::not_found("sign-in request"))
+}
+
+async fn desktop_info(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(request_id): Path<String>,
+) -> ApiResult<axum::Json<DesktopLoginInfo>> {
+    auth.require_human()?;
+    let (st, secs) = desktop_row(&state, &request_id).await?;
+    Ok(axum::Json(DesktopLoginInfo {
+        device_name: st
+            .get("device_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        expires_in_secs: secs as u32,
+    }))
+}
+
+async fn desktop_approve(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(request_id): Path<String>,
+    Json(req): Json<DesktopLoginApprove>,
+) -> ApiResult<axum::Json<DesktopLoginApproved>> {
+    auth.require_human()?;
+    state
+        .ratelimit
+        .enforce(&format!("desktop-approve:{}", auth.user_id), quotas::LOGIN)?;
+    let mut tx = state.db.begin().await?;
+    let row: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT state FROM auth_tickets WHERE id = $1 AND kind = $2 AND expires_at > now() FOR UPDATE",
+    )
+    .bind(ticket_id(&request_id))
+    .bind(DESKTOP_KIND)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let mut st = row.ok_or_else(|| ApiError::not_found("sign-in request"))?;
+    if st.get("approved_user").is_some_and(|v| !v.is_null()) {
+        return Err(ApiError::conflict(
+            "this sign-in request was already approved",
+        ));
+    }
+    let expected = st
+        .get("user_code")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    if !crate::util::ct_eq(
+        normalize_user_code(&req.user_code).as_bytes(),
+        expected.as_bytes(),
+    ) {
+        let attempts = st.get("attempts").and_then(|v| v.as_i64()).unwrap_or(0) + 1;
+        if attempts >= DESKTOP_MAX_ATTEMPTS {
+            sqlx::query("DELETE FROM auth_tickets WHERE id = $1")
+                .bind(ticket_id(&request_id))
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            st["attempts"] = attempts.into();
+            sqlx::query("UPDATE auth_tickets SET state = $2 WHERE id = $1")
+                .bind(ticket_id(&request_id))
+                .bind(&st)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        return Err(ApiError::field(
+            "user_code",
+            "that code doesn't match the one in the app",
+        ));
+    }
+    let code = crate::util::random_token(32);
+    st["approved_user"] = serde_json::json!(auth.user_id);
+    st["code_hash"] = serde_json::json!(hex::encode(crate::util::sha256(code.as_bytes())));
+    sqlx::query("UPDATE auth_tickets SET state = $2, user_id = $3 WHERE id = $1")
+        .bind(ticket_id(&request_id))
+        .bind(&st)
+        .bind(auth.user_id.0)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    let instance = url::form_urlencoded::byte_serialize(state.config.server.public_url.as_bytes())
+        .collect::<String>();
+    Ok(axum::Json(DesktopLoginApproved {
+        redirect: format!("miackalvin://auth?request={request_id}&code={code}&instance={instance}"),
+    }))
+}
+
+async fn desktop_exchange(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<DesktopLoginExchange>,
+) -> ApiResult<Response> {
+    state
+        .ratelimit
+        .enforce(&format!("desktop-exchange:{ip}"), quotas::LOGIN)?;
+    let invalid = || {
+        ApiError::new(
+            ErrorCode::InvalidCredentials,
+            "sign-in request is invalid or expired",
+        )
+    };
+    // One-time: delete as we read, so a code can never be redeemed twice.
+    let row: Option<(Option<uuid::Uuid>, serde_json::Value)> = sqlx::query_as(
+        "DELETE FROM auth_tickets WHERE id = $1 AND kind = $2 AND expires_at > now()
+           AND state->>'approved_user' IS NOT NULL RETURNING user_id, state",
+    )
+    .bind(ticket_id(&req.request_id))
+    .bind(DESKTOP_KIND)
+    .fetch_optional(&state.db)
+    .await?;
+    let (Some(uid), st) = row.ok_or_else(invalid)? else {
+        return Err(invalid());
+    };
+    let challenge = st
+        .get("challenge")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    let code_hash = st
+        .get("code_hash")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    let pkce_ok = crate::util::ct_eq(
+        b64url_sha256(&req.code_verifier).as_bytes(),
+        challenge.as_bytes(),
+    );
+    let code_ok = crate::util::ct_eq(
+        hex::encode(crate::util::sha256(req.code.as_bytes())).as_bytes(),
+        code_hash.as_bytes(),
+    );
+    if !pkce_ok || !code_ok {
+        return Err(invalid());
+    }
+    let active: bool =
+        sqlx::query_scalar("SELECT NOT disabled AND approved FROM users WHERE id = $1")
+            .bind(uid)
+            .fetch_optional(&state.db)
+            .await?
+            .unwrap_or(false);
+    if !active {
+        return Err(invalid());
+    }
+    let dn = st
+        .get("device_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Desktop app")
+        .to_string();
+    let (sid, token) =
+        session::create(&state, UserId(uid), &dn, Some(ip.to_string()), None).await?;
+    Ok(axum::Json(AuthResponse {
+        token,
+        user_id: UserId(uid),
+        session_id: sid,
+    })
+    .into_response())
 }
