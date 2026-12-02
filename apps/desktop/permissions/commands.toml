@@ -38,6 +38,35 @@ identifier = "allow-deep-link-take"
 description = "Take the deep links that arrived before the UI was listening"
 commands.allow = ["deep_link_take"]
 
+# ── auto-updates (src/updater.rs) ───────────────────────────────────────────
+# The updater plugin's own commands are NOT granted: the shell checks,
+# downloads, verifies and installs; the UI can only ask it to.
+
+[[permission]]
+identifier = "allow-update-status"
+description = "Auto-updates: whether updates are enabled, preferences, the update on offer and download progress"
+commands.allow = ["update_status"]
+
+[[permission]]
+identifier = "allow-update-check"
+description = "Auto-updates: check the project's release channel for a newer signed build"
+commands.allow = ["update_check"]
+
+[[permission]]
+identifier = "allow-update-install"
+description = "Auto-updates: download, verify (minisign) and install the update on offer"
+commands.allow = ["update_install"]
+
+[[permission]]
+identifier = "allow-update-restart"
+description = "Auto-updates: restart into an installed update (after the user asked to)"
+commands.allow = ["update_restart"]
+
+[[permission]]
+identifier = "allow-update-set-prefs"
+description = "Auto-updates: automatic checks on/off and the release channel (stable / beta)"
+commands.allow = ["update_set_prefs"]
+
 # ── native voice engine (src/voice.rs) ──────────────────────────────────────
 
 [[permission]]

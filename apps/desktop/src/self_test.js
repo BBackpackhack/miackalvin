@@ -127,6 +127,131 @@
     return btoa(bin);
   };
 
+  // Auto-updates (updater.rs) through the real IPC/ACL path. With a fake
+  // update server from self-test.sh (CFG.update): the automatic check, the
+  // pill, channel switching, a tampered artifact rejected by the signature
+  // check, then a real download → verify → install into a copy of an
+  // "installed app" driven through the UI, and the restart request.
+  // Without one the updater must be disabled (like a build with the
+  // placeholder key) and show nothing.
+  async function updateChecks() {
+    const U = CFG.update;
+    await expectErr('acl: updater plugin not callable from the UI (only via the update_* commands)', 'plugin:updater|check', {}, ACL_DENIED);
+    await expectErr('acl: updater plugin install not callable from the UI', 'plugin:updater|download_and_install', {}, ACL_DENIED);
+    const st = await expectOk('update: update_status', 'update_status', {}, (v) =>
+      v && typeof v.enabled === 'boolean' && typeof v.current_version === 'string' ? true : JSON.stringify(v)
+    );
+    if (!U) {
+      await sleep(3000); // longer than the self-test's first-check delay
+      check(
+        'update: without a configured key/endpoint the updater is disabled and the UI shows nothing',
+        !!st && st.enabled === false && !document.querySelector('.update-pill'),
+        st
+      );
+      await expectErr('update: update_check refuses while disabled', 'update_check', {}, /not configured/);
+      await expectErr('update: update_install refuses while disabled', 'update_install', {}, /no update/);
+      return;
+    }
+    check(
+      'update: enabled with the test key, stable channel, automatic checks on by default',
+      !!st && st.enabled === true && st.channel === 'stable' && st.auto_check === true,
+      st
+    );
+    await listen('update-progress');
+    await listen('update-ready');
+    const pillEl = () => document.querySelector('.update-pill');
+    const shown = await waitFor(() => pillEl() && pillEl().textContent.includes('v' + U.stable), 20000);
+    check(
+      'update: the automatic check found ' + U.stable + ' and the UI shows the "Update available" pill',
+      shown,
+      pillEl() ? pillEl().textContent : (await attempt('update_status')).value
+    );
+    let files = await action('update-files');
+    check('update: nothing downloaded or installed before the user asked', files.target_is_original && !files.requests.some((r) => r.startsWith('/artifacts/')), files);
+
+    // Beta channel: its artifact was tampered with after signing.
+    await expectOk('update: switch to the beta channel', 'update_set_prefs', { auto_check: true, channel: 'beta' }, (v) =>
+      v && v.channel === 'beta' && v.available === null ? true : JSON.stringify(v)
+    );
+    await expectOk('update: the beta channel offers ' + U.beta, 'update_check', {}, (v) =>
+      v && v.version === U.beta && v.channel === 'beta' ? true : JSON.stringify(v)
+    );
+    files = await action('update-files');
+    check('update: each channel reads its own manifest', files.requests.includes('/stable/latest.json') && files.requests.includes('/beta/latest.json'), files.requests);
+    await expectErr('update: a tampered artifact is rejected by the signature check', 'update_install', {}, /signature|verif/i);
+    files = await action('update-files');
+    check(
+      'update: the tampered artifact was downloaded but never installed',
+      files.requests.includes('/artifacts/tampered.AppImage') && files.target_is_original === true,
+      files
+    );
+    await expectOk('update: status reports the failure', 'update_status', {}, (v) => (v.phase === 'error' && /signature|verif/i.test(v.error || '') ? true : JSON.stringify(v)));
+    await expectErr('update: update_restart refused while nothing is installed', 'update_restart', {}, /no update is ready/);
+
+    // Preferences persist; back to stable.
+    await expectOk('update: turn automatic checks off', 'update_set_prefs', { auto_check: false, channel: 'stable' }, (v) =>
+      v.auto_check === false && v.channel === 'stable' ? true : JSON.stringify(v)
+    );
+    await expectOk('update: preference kept', 'update_status', {}, (v) => (v.auto_check === false ? true : JSON.stringify(v)));
+    await expectOk('update: automatic checks back on', 'update_set_prefs', { auto_check: true, channel: 'stable' });
+    await expectOk('update: the stable channel offers ' + U.stable + ' again', 'update_check', {}, (v) =>
+      v && v.version === U.stable ? true : JSON.stringify(v)
+    );
+
+    // Install through the UI: pill → release notes → "Download & install".
+    const pillBack = await waitFor(() => pillEl() && pillEl().textContent.includes('v' + U.stable), 5000);
+    check('update: pill shows the stable update again', pillBack, pillEl() && pillEl().textContent);
+    if (!pillBack) return;
+    pillEl().click();
+    const pop = await waitFor(() => document.querySelector('.update-popover .update-notes'), 3000);
+    const notes = pop ? document.querySelector('.update-popover .update-notes') : null;
+    check(
+      'update: the popover shows the release notes as plain text',
+      !!notes && notes.textContent.includes('Self-test release notes') && notes.textContent.includes('<b>not HTML</b>') && !notes.querySelector('b'),
+      notes && notes.innerHTML
+    );
+    const btn = document.querySelector('.update-popover .update-install');
+    check('update: "Download & install" button present', !!btn);
+    if (!btn) return;
+    events['update-progress'].length = 0; // drop the tampered download's
+    btn.click();
+    const ready = await waitFor(() => events['update-ready'].length > 0, 30000);
+    check('update: download → signature verified → installed → update-ready', ready, events['update-ready'].slice());
+    const prog = events['update-progress'];
+    const last = prog[prog.length - 1];
+    check(
+      'update: update-progress events {downloaded, total} while downloading',
+      prog.length >= 2 &&
+        prog.every((p, i) => typeof p.downloaded === 'number' && (i === 0 || p.downloaded >= prog[i - 1].downloaded)) &&
+        !!last && last.total > 0 && last.downloaded === last.total,
+      { count: prog.length, first: prog[0], last }
+    );
+    files = await action('update-files');
+    check(
+      'update: the verified update was installed into the "installed app" copy (not over the running binary)',
+      files.target_is_good === true && !!last && files.target_len === last.total,
+      files
+    );
+    await expectOk('update: status is ready', 'update_status', {}, (v) => (v.phase === 'ready' ? true : JSON.stringify(v)));
+    check('update: nothing restarted on its own', (await action('update-restarts')) === 0);
+    const restartBtn = await waitFor(() => document.querySelector('.update-popover .update-restart'), 3000);
+    check(
+      'update: the UI offers "Restart to update"',
+      restartBtn && pillEl() && pillEl().classList.contains('ready'),
+      pillEl() && pillEl().textContent
+    );
+    if (restartBtn) {
+      document.querySelector('.update-popover .update-restart').click();
+      const restarted = await waitForAsync(async () => (await action('update-restarts')) === 1, 5000, 200);
+      check('update: "Restart to update" asks the shell to restart (recorded in the self-test)', restarted);
+    }
+    await expectOk('update: a check while an update is installed changes nothing', 'update_check', {}, (v) =>
+      v && v.version === U.stable ? true : JSON.stringify(v)
+    );
+    // close the popover
+    pressKey('Escape');
+  }
+
   // Engine selection, the native engine's IPC surface and — with a throwaway
   // server + voice peer from self-test.sh — a real call through its SFU,
   // joined through the UI like a user would.
@@ -664,6 +789,13 @@
       check('deep-link: nothing queued once the UI has taken over', again.ok && Array.isArray(again.value) && again.value.length === 0, again);
     } catch (e) {
       check('deep-link / single-instance', false, errStr(e));
+    }
+
+    // ── Auto-updates against the local fake update server ──
+    try {
+      await updateChecks();
+    } catch (e) {
+      check('update: checks ran to completion', false, errStr(e) + (e && e.stack ? '\n' + e.stack : ''));
     }
 
     // ── Voice: engine selection, native engine IPC, a real call through the SFU ──

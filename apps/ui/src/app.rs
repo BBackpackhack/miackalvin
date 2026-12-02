@@ -302,6 +302,8 @@ pub fn App() -> impl IntoView {
     install_shortcuts(ctx);
     install_tooltip_placement();
     install_desktop_bridge(ctx);
+    // desktop auto-updates (no-op in the browser)
+    crate::screens::update::install();
     // community: state, navigation effects, links in the address bar
     crate::screens::community::install(ctx);
 
@@ -331,6 +333,7 @@ pub fn App() -> impl IntoView {
             Phase::App => view! { <Shell/> }.into_any(),
         }}
         <ToastHost toaster=ctx.toaster/>
+        <crate::screens::update::UpdatePill/>
         <ContextMenuHost state=ctx.ui.context_menu/>
     }
 }

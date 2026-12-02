@@ -7,7 +7,8 @@
 //! * system tray with quick mute/deafen and unread indicator (see [`tray`])
 //! * native notifications, deep links (`miackalvin://invite/<code>`, see
 //!   [`deep_link`]), autostart
-//! * signed auto-updates
+//! * signed auto-updates from the project's releases (`update_*` commands,
+//!   see [`updater`]); the webview can't call the updater plugin directly
 //! * WebRTC enabled in WebKitGTK on Linux (see `webkit.rs`)
 //! * a native voice engine (`voice_*` commands, `voice-event`s, see
 //!   [`voice`]) for webviews without WebRTC or users who prefer it
@@ -25,6 +26,7 @@ mod links;
 #[cfg(feature = "self-test")]
 mod self_test;
 mod tray;
+mod updater;
 mod voice;
 #[cfg(target_os = "linux")]
 mod webkit;
@@ -245,6 +247,8 @@ fn main() {
             tauri::generate_handler![
                 secret_get, secret_set, secret_delete, keychain_status, set_ptt_shortcut, open_external,
                 set_tray_status, deep_link_take,
+                updater::update_status, updater::update_check, updater::update_install,
+                updater::update_restart, updater::update_set_prefs,
                 voice::voice_capabilities, voice::voice_join, voice::voice_leave, voice::voice_signal,
                 voice::voice_set_mute, voice::voice_set_deaf, voice::voice_set_input_mode,
                 voice::voice_set_ptt, voice::voice_set_vad_threshold, voice::voice_set_noise_suppression,
@@ -267,12 +271,22 @@ fn main() {
     #[cfg(not(feature = "self-test"))]
     let builder = builder.invoke_handler(commands![]);
 
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    // Self-test: point the updater at the local fake update server.
+    #[cfg(feature = "self-test")]
+    if self_test.is_some() {
+        self_test::configure_updater(&mut context);
+    }
+
     builder
         .setup(move |app| {
             #[cfg(feature = "self-test")]
             if let Some(mode) = self_test {
                 self_test::setup(app, mode);
             }
+            app.manage(updater::Updates::new(app.handle()));
+            updater::spawn_background_checks(app.handle());
             tray::build(app)?;
             deep_link::install(app.handle());
             #[cfg(target_os = "linux")]
@@ -301,7 +315,7 @@ fn main() {
                 api.prevent_close();
             }
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .unwrap_or_else(|e| {
             eprintln!("failed to start Miackalvin: {e}");
             std::process::exit(1);

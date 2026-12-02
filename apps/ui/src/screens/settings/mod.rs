@@ -62,6 +62,12 @@ const APP_SECTIONS: &[(SettingsSection, &str, IconName)] = &[
         "settings.language",
         IconName::Globe,
     ),
+    // desktop app only (filtered below)
+    (
+        SettingsSection::Updates,
+        "settings.updates",
+        IconName::Download,
+    ),
 ];
 
 #[component]
@@ -98,7 +104,12 @@ pub fn SettingsView() -> impl IntoView {
                     <h4>{t!("settings.user")}</h4>
                     {USER_SECTIONS.iter().copied().map(nav_button).collect_view()}
                     <h4>{t!("settings.app")}</h4>
-                    {APP_SECTIONS.iter().copied().map(nav_button).collect_view()}
+                    {APP_SECTIONS
+                        .iter()
+                        .copied()
+                        .filter(|(s, _, _)| *s != SettingsSection::Updates || crate::platform::is_desktop())
+                        .map(nav_button)
+                        .collect_view()}
                     <div class="divider"></div>
                     <button class="danger" on:click=move |_| { ctx.ui.settings.set(None); sign_out(ctx); }>
                         <Icon name=IconName::LogOut class="icon-sm"/>{t!("settings.logout")}
@@ -121,6 +132,7 @@ pub fn SettingsView() -> impl IntoView {
                     SettingsSection::Language => view! { <other::LanguageSettings/> }.into_any(),
                     // ── admin workstream ──
                     SettingsSection::Applications => view! { <crate::screens::admin::apps::ApplicationsSettings/> }.into_any(),
+                    SettingsSection::Updates => view! { <crate::screens::update::UpdateSettings/> }.into_any(),
                 }}
             </div>
             <div class="settings-close">

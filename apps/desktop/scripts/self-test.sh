@@ -29,9 +29,17 @@
 # MIACKALVIN_SELF_TEST_FORCE_NATIVE=1 selects the native engine via the user
 # setting on webviews that do have WebRTC.
 #
+# Updates (--update=first|all|none, default first): a local fake update
+# server (miackalvin-update-server: latest.json + artifacts signed with a
+# throwaway key generated for the run, one of them tampered with) is started
+# and the app is pointed at it; the app must detect the update, reject the
+# tampered artifact, and download → verify → install the good one into a copy
+# of an "installed app" (never over itself). Runs without it check that the
+# updater stays disabled and invisible, as with the placeholder key.
+#
 # Usage: apps/desktop/scripts/self-test.sh [--release] [--no-build] [--rebuild-ui]
 #            [--keychain=both|kernel-keyring|native] [--voice=first|all|none]
-#            [--timeout=SECONDS] [--keep]
+#            [--update=first|all|none] [--timeout=SECONDS] [--keep]
 #   --release     test the release profile (LTO; slow to build)
 #   --rebuild-ui  run `trunk build --release` even if apps/ui/dist exists
 #   --keep        keep the temporary session directory (logs) even on success
@@ -76,17 +84,18 @@ fi
 desktop=$(dirname "$here")
 repo=$(cd "$desktop/../.." && pwd)
 target=${CARGO_TARGET_DIR:-$repo/target/desktop}
-profile=debug build=1 ui=auto keychains=both secs= keep=0 voice=first
+profile=debug build=1 ui=auto keychains=both secs= keep=0 voice=first update=first
 for arg in "$@"; do
   case $arg in
     --voice=*) voice=${arg#*=} ;;
+    --update=*) update=${arg#*=} ;;
     --release) profile=release ;;
     --no-build) build=0 ;;
     --rebuild-ui) ui=always ;;
     --keychain=*) keychains=${arg#*=} ;;
     --timeout=*) secs=${arg#*=} ;;
     --keep) keep=1 ;;
-    -h | --help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -96,6 +105,7 @@ case $keychains in
   *) echo "--keychain must be both, kernel-keyring or native" >&2; exit 2 ;;
 esac
 case $voice in first | all | none) ;; *) echo "--voice must be first, all or none" >&2; exit 2 ;; esac
+case $update in first | all | none) ;; *) echo "--update must be first, all or none" >&2; exit 2 ;; esac
 [ -n "$secs" ] || { [ "$voice" = none ] && secs=90 || secs=180; }
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "self-test: '$1' not found ($2)" >&2; exit 2; }; }
@@ -123,6 +133,8 @@ bin=$target/$profile/miackalvin-desktop
 # and a second participant (bin/voice_peer.rs) for a real call. Needs the
 # dev Postgres on :55432 (scripts/dev-db.sh) and psql's createdb/dropdb.
 peer_bin=$target/$profile/miackalvin-voice-peer
+update_bin=$target/$profile/miackalvin-update-server
+[ "$update" = none ] || [ -x "$update_bin" ] || { echo "self-test: $update_bin not built" >&2; exit 2; }
 server_bin=$repo/target/debug/miackalvin-server
 export PGPASSWORD=miackalvin
 pg=(-h localhost -p 55432 -U miackalvin)
@@ -146,7 +158,28 @@ stop_voice() {
   srv_pid= peer_pid= db=
   return 0
 }
-trap stop_voice EXIT INT TERM
+# ── updates: a local fake update server (bin/update_server.rs) with a
+# throwaway signing key; <dir>/update-setup.json describes it.
+upd_pid=
+stop_update() {
+  [ -n "$upd_pid" ] && { kill "$upd_pid" 2>/dev/null || true; wait "$upd_pid" 2>/dev/null || true; }
+  upd_pid=
+  return 0
+}
+start_update() {
+  local dir=$1
+  mkdir -p "$dir"
+  "$update_bin" "$dir" "$((secs + 60))" >"$dir/server.log" 2>&1 &
+  upd_pid=$!
+  for _ in $(seq 100); do
+    [ -f "$dir/update-setup.json" ] && return 0
+    kill -0 "$upd_pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  echo "self-test: fake update server failed to start (see $dir/server.log)" >&2
+  return 1
+}
+trap 'stop_voice; stop_update' EXIT INT TERM
 # start_voice <dir>: server + peer; succeeds once <dir>/voice-setup.json exists.
 start_voice() {
   local dir=$1 try port udp
@@ -221,8 +254,16 @@ EOF
       overall=1 keep=1
     fi
   fi
+  update_dir=
+  if [ "$update" = all ] || { [ "$update" = first ] && [ "$first" = 1 ]; }; then
+    if start_update "$work/update"; then
+      update_dir=$work/update
+    else
+      overall=1 keep=1
+    fi
+  fi
   first=0
-  echo "self-test: running ($profile, keychain=$keychain${voice_dir:+, voice call}) in $work" >&2
+  echo "self-test: running ($profile, keychain=$keychain${voice_dir:+, voice call}${update_dir:+, updates}) in $work" >&2
   status=0
   env -i \
     PATH="$PATH" LANG=C.UTF-8 USER="${USER:-selftest}" \
@@ -233,7 +274,7 @@ EOF
     WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 \
     MIACKALVIN_SELF_TEST=1 MIACKALVIN_SELF_TEST_TIMEOUT="$secs" MIACKALVIN_SELF_TEST_KEYCHAIN="$keychain" \
     MIACKALVIN_SELF_TEST_REQUIRE_WEBRTC="${MIACKALVIN_SELF_TEST_REQUIRE_WEBRTC:-0}" \
-    MIACKALVIN_SELF_TEST_VOICE="$voice_dir" \
+    MIACKALVIN_SELF_TEST_VOICE="$voice_dir" MIACKALVIN_SELF_TEST_UPDATE="$update_dir" \
     MIACKALVIN_SELF_TEST_FORCE_NATIVE="${MIACKALVIN_SELF_TEST_FORCE_NATIVE:-0}" \
     keyctl session - \
     xvfb-run -a -s "-screen 0 1280x1024x24 -nolisten tcp" \
@@ -241,6 +282,7 @@ EOF
     "$here/self-test.sh" --inner "$keychain" "$bin" "$secs" \
     >"$work/result.json" 2>"$work/log.txt" || status=$?
   stop_voice
+  stop_update
   grep -E '^(PASS|FAIL|SKIP|self-test:)' "$work/log.txt" >&2 || true
   out="$target/self-test-$keychain.json"
   grep '^{' "$work/result.json" | tail -n 1 >"$out" || true

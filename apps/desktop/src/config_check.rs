@@ -28,6 +28,11 @@ const COMMANDS: &[&str] = &[
     "open_external",
     "set_tray_status",
     "deep_link_take",
+    "update_status",
+    "update_check",
+    "update_install",
+    "update_restart",
+    "update_set_prefs",
     "voice_capabilities",
     "voice_join",
     "voice_leave",
@@ -239,8 +244,9 @@ fn every_command_has_exactly_one_granted_permission() {
         assert!(
             !p.starts_with("opener:")
                 && !p.starts_with("global-shortcut:")
-                && !p.starts_with("shell:"),
-            "{p}"
+                && !p.starts_with("shell:")
+                && !p.starts_with("updater:"),
+            "{p}: the webview must go through the shell's update_* commands"
         );
     }
 }

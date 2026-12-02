@@ -26,7 +26,14 @@
 //! * a `securitypolicyviolation` collector is injected at document start;
 //! * the native voice engine sees no audio devices at all (it never opens
 //!   the machine's sound hardware): it runs with silent output — metered —
-//!   and a 660 Hz tone standing in for the missing microphone.
+//!   and a 660 Hz tone standing in for the missing microphone;
+//! * the updater talks to a local fake update server (`bin/update_server.rs`,
+//!   `MIACKALVIN_SELF_TEST_UPDATE=<dir>`): its throwaway public key and
+//!   `http://127.0.0.1` endpoint replace `plugins.updater`, the first
+//!   automatic check runs after 2 s, updates are installed into a copy of an
+//!   "installed app" in `<dir>` (never over the running binary) and
+//!   `update_restart` is recorded instead of restarting. Without that
+//!   variable the updater is disabled (no network access at all).
 //!
 //! Environment: `MIACKALVIN_SELF_TEST_TIMEOUT` (seconds, default 90),
 //! `MIACKALVIN_SELF_TEST_KEYCHAIN` (expected backend: `native` /
@@ -55,6 +62,7 @@ const SECOND_INSTANCE: &str = "second-instance";
 const INIT_JS: &str = include_str!("self_test_init.js");
 const TEST_JS: &str = include_str!("self_test.js");
 const VOICE_ENV: &str = "MIACKALVIN_SELF_TEST_VOICE";
+const UPDATE_ENV: &str = "MIACKALVIN_SELF_TEST_UPDATE";
 const FORCE_NATIVE_ENV: &str = "MIACKALVIN_SELF_TEST_FORCE_NATIVE";
 /// The UI's "Use native audio engine" setting (`mk.` = the UI's kv prefix).
 const NATIVE_PREF_KEY: &str = "mk.voice_native_engine";
@@ -89,6 +97,57 @@ fn voice_setup() -> Value {
         .unwrap_or_else(|| json!({ "error": "voice-setup.json missing or unreadable" }))
 }
 
+fn update_dir() -> Option<std::path::PathBuf> {
+    mode()?;
+    std::env::var_os(UPDATE_ENV)
+        .filter(|v| !v.is_empty())
+        .map(Into::into)
+}
+
+/// `<dir>/update-setup.json` written by the fake update server.
+fn update_setup() -> Option<Value> {
+    let text = std::fs::read_to_string(update_dir()?.join("update-setup.json")).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// Replace `plugins.updater` with the fake server's endpoint and key.
+pub fn configure_updater<R: Runtime>(context: &mut tauri::Context<R>) {
+    let Some(setup) = update_setup() else { return };
+    context.config_mut().plugins.0.insert(
+        "updater".into(),
+        json!({
+            "pubkey": setup["pubkey"],
+            "endpoints": [setup["endpoint"]],
+            "requireSignedVersion": true,
+            // plain http to 127.0.0.1 (also in --release self-test builds)
+            "dangerousInsecureTransportProtocol": true,
+        }),
+    );
+}
+
+/// In self-test mode the updater only runs against the fake server.
+pub fn updates_allowed() -> bool {
+    mode().is_none() || update_setup().is_some()
+}
+
+/// Where updates are installed: a copy of an "installed app", not us.
+pub fn update_executable() -> Option<std::path::PathBuf> {
+    update_setup()?["target"].as_str().map(Into::into)
+}
+
+pub fn update_first_check() -> Option<Duration> {
+    update_setup().map(|_| Duration::from_secs(2))
+}
+
+/// `update_restart` hook: count instead of restarting. `true` in self-test mode.
+pub fn record_restart<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let Some(st) = app.try_state::<SelfTest>() else {
+        return false;
+    };
+    *lock(&st.restarts) += 1;
+    true
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// The instance under test.
@@ -113,6 +172,7 @@ struct SelfTest {
     opened: Mutex<Vec<String>>,
     emitted_links: Mutex<Vec<String>>,
     taken_links: Mutex<Vec<String>>,
+    restarts: Mutex<u32>,
 }
 
 /// Registered but granted by no capability: invoking it must fail in the ACL.
@@ -176,6 +236,7 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
                 "coldLink": std::env::args().nth(1).and_then(|a| crate::deep_link::parse(&a)),
                 "pageUrl": payload.url().as_str(),
                 "voice": voice_setup(),
+                "update": update_setup().unwrap_or(Value::Null),
                 "forceNative": std::env::var(FORCE_NATIVE_ENV).is_ok_and(|v| v == "1"),
             });
             let script = format!("window.__MK_SELFTEST_CONFIG = {config};\n{TEST_JS}");
@@ -202,6 +263,7 @@ pub fn setup(app: &mut tauri::App, mode: Mode) {
         opened: Mutex::default(),
         emitted_links: Mutex::default(),
         taken_links: Mutex::default(),
+        restarts: Mutex::default(),
     });
     let handle = app.handle().clone();
     app.listen_any("selftest:action", move |ev| {
@@ -320,6 +382,26 @@ fn run_action<R: Runtime>(app: &AppHandle<R>, name: &str, args: &Value) -> Resul
             main_visible(app)
         }
         "main-visible" => main_visible(app),
+        // What the updater did to the "installed app" and which manifests it fetched.
+        "update-files" => {
+            let setup = update_setup().ok_or("no update server in this run")?;
+            let read = |k: &str| {
+                setup[k]
+                    .as_str()
+                    .ok_or_else(|| format!("{k} missing"))
+                    .and_then(|p| std::fs::read(p).map_err(|e| format!("{p}: {e}")))
+            };
+            let target = read("target")?;
+            let requests = std::fs::read_to_string(setup["requests"].as_str().unwrap_or(""))
+                .unwrap_or_default();
+            Ok(json!({
+                "target_len": target.len(),
+                "target_is_good": target == read("good")?,
+                "target_is_original": target == read("original")?,
+                "requests": requests.lines().collect::<Vec<_>>(),
+            }))
+        }
+        "update-restarts" => Ok(json!(*lock(&st.restarts))),
         // The voice peer's live status (see `bin/voice_peer.rs`).
         "voice-peer" => {
             let dir = voice_dir().ok_or("no voice peer in this run")?;
