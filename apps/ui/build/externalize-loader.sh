@@ -21,9 +21,9 @@ if [ ! -s "$tmp" ]; then
 fi
 
 if command -v sha256sum >/dev/null 2>&1; then
-  hash=$(sha256sum "$tmp" | cut -c1-16)
+  hash=$(sha256sum <"$tmp" | cut -c1-16)
 else
-  hash=$(cksum "$tmp" | cut -d' ' -f1)
+  hash=$(cksum <"$tmp" | cut -d' ' -f1)
 fi
 name="loader-$hash.js"
 mv "$tmp" "$dir/$name"
