@@ -7,6 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential curl ca-certificates git pkg-config file jq xdg-utils \
       libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev \
       libasound2-dev libopus-dev libssl-dev patchelf cmake clang \
+      gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav \
     && rm -rf /var/lib/apt/lists/*
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
 RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable \
@@ -17,5 +18,7 @@ RUN cargo install trunk --version $TRUNK_VERSION --locked \
  && cargo install tauri-cli --version $TAURI_CLI_VERSION --locked \
  && rm -rf /opt/cargo/registry \
  && chmod -R a+rwX /opt/cargo /opt/rustup
+# GStreamer plugins: bundled into the AppImage (bundleMediaFramework) so
+# <audio>/<video> work; without them WebKit aborts the page process.
 # linuxdeploy is itself an AppImage; run it without FUSE inside the container.
 ENV APPIMAGE_EXTRACT_AND_RUN=1
