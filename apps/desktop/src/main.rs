@@ -23,6 +23,8 @@ mod config_check;
 mod deep_link;
 mod keychain;
 mod links;
+#[cfg(target_os = "linux")]
+mod linux_install;
 #[cfg(feature = "self-test")]
 mod self_test;
 mod tray;
@@ -348,6 +350,11 @@ fn main() {
             if self_test.is_none() {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 let _ = app.deep_link().register_all();
+            }
+            // AppImage: add the app-menu entry + icon (off the UI thread).
+            #[cfg(target_os = "linux")]
+            if self_test.is_none() {
+                std::thread::spawn(linux_install::integrate);
             }
             Ok(())
         })

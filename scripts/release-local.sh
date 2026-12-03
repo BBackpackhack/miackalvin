@@ -114,7 +114,7 @@ publish() {
     --notes "Desktop apps for Linux and Windows. Installed apps update themselves from this release.
 
 **Windows:** \`$exe\`. Not code-signed yet, so SmartScreen warns: More info → Run anyway.
-**Linux:** \`$appimage\` (chmod +x, then run; it updates itself)." \
+**Linux:** \`$appimage\`: move it somewhere in your home folder (e.g. ~/Applications), \`chmod +x\` it and run it once. It adds itself to the app menu and updates itself. Needs FUSE 2: \`sudo apt install libfuse2t64\` (Ubuntu 24.04+) or \`libfuse2\` (Ubuntu 22.04, Debian 12)." \
     "${files[@]}"
 }
 
