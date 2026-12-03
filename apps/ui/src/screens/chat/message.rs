@@ -269,7 +269,29 @@ fn UserMessage(
                     let bot = msg.author.is_bot() || msg.webhook_id.is_some();
                     view! {
                         <div class="message-header">
-                            <button class=format!("message-author {name_cls}") style=name_css.clone() on:click=move |ev| open_popout(ctx, &m, &ev)>{name.clone()}</button>
+                            {
+                                let mk = m.clone();
+                                view! {
+                                    // A span, not a <button>: WebKitGTK renders button text with
+                                    // its own font settings, so names looked different from the
+                                    // member list. Keyboard-operable like a button.
+                                    <span
+                                        class=format!("message-author {name_cls}")
+                                        style=name_css.clone()
+                                        role="button"
+                                        tabindex="0"
+                                        on:click=move |ev| open_popout(ctx, &m, &ev)
+                                        on:keydown=move |ev: web_sys::KeyboardEvent| {
+                                            if ev.key() == "Enter" || ev.key() == " " {
+                                                ev.prevent_default();
+                                                let Some(el) = ev.current_target().and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(t).ok()) else { return };
+                                                let r = el.get_bounding_client_rect();
+                                                ctx.ui.popout.set(Some(Popout { user: mk.author.id, guild: mk.guild_id, x: r.left() + 12.0, y: r.bottom() - 40.0 }));
+                                            }
+                                        }
+                                    >{name.clone()}</span>
+                                }
+                            }
                             {bot.then(|| view! { <span class="bot-tag">"BOT"</span> })}
                             <time class="message-time" title=full_time.clone()>{time.clone()}</time>
                         </div>
