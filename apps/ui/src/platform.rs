@@ -24,6 +24,16 @@ pub fn prefers_light() -> bool {
     media_matches("(prefers-color-scheme: light)")
 }
 
+/// Touch-first device (phone / tablet): no hover, coarse pointer.
+pub fn is_touch() -> bool {
+    media_matches("(hover: none) and (pointer: coarse)")
+}
+
+/// Phone-sized layout (matches the CSS breakpoint for the drawer).
+pub fn is_narrow() -> bool {
+    media_matches("(max-width: 760px)")
+}
+
 pub fn prefers_reduced_motion() -> bool {
     media_matches("(prefers-reduced-motion: reduce)")
 }

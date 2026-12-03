@@ -245,6 +245,8 @@ fn UserMessage(
         <article
             class=move || if editing() { format!("{cls} editing") } else { cls.clone() }
             id=format!("msg-{id}")
+            // a tap focuses the row, which shows its toolbar (touch has no hover)
+            tabindex="-1"
             aria-label=format!("{name}, {time}")
             on:contextmenu=move |ev| { if !is_pending { more_menu2(ev) } }
         >

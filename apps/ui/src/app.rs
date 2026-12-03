@@ -243,13 +243,27 @@ fn install_tooltip_placement() {
         let to = related.and_then(|t| t.dyn_into::<web_sys::Node>().ok());
         !to.is_some_and(|n| from.contains(Some(&n)))
     }
-    let over = window_event_listener(leptos::ev::pointerover, |ev| show(ev.target()));
+    // Touch has no hover: a tap would leave the tooltip stuck on screen.
+    let over = window_event_listener(leptos::ev::pointerover, |ev| {
+        if ev.pointer_type() == "mouse" || ev.pointer_type() == "pen" {
+            show(ev.target())
+        }
+    });
     let out = window_event_listener(leptos::ev::pointerout, |ev| {
         if leaving(&ev, ev.related_target()) {
             hide()
         }
     });
-    let focus = window_event_listener(leptos::ev::focusin, |ev| show(ev.target()));
+    // Keyboard focus only (a tap also focuses the button it hits).
+    let focus = window_event_listener(leptos::ev::focusin, |ev| {
+        let keyboard = ev
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .is_some_and(|e| e.matches(":focus-visible").unwrap_or(false));
+        if keyboard {
+            show(ev.target())
+        }
+    });
     let blur = window_event_listener(leptos::ev::focusout, |_| hide());
     let down = window_event_listener(leptos::ev::pointerdown, |_| hide());
     let keys = window_event_listener(leptos::ev::keydown, |ev| {

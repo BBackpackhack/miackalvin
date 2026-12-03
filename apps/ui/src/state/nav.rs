@@ -18,9 +18,15 @@ impl AppCtx {
             .filter(|c| self.peek(|s| s.can_view(*c)));
         let target = remembered.or_else(|| self.peek(|s| s.default_channel(guild)));
         self.ui.guild.set(Some(guild));
+        // On phones, switching server keeps the drawer open so a channel can
+        // be picked; picking a channel closes it.
+        let keep_drawer = self.ui.nav_open.get_untracked() && crate::platform::is_narrow();
         match target {
             Some(c) => self.open_channel(c),
             None => self.ui.channel.set(None),
+        }
+        if keep_drawer {
+            self.ui.nav_open.set(true);
         }
         if let Some(c) = self.client() {
             let channels = target.into_iter().collect();
@@ -70,7 +76,10 @@ impl AppCtx {
                 }
             });
         }
-        self.ui.focus_composer.update(|n| *n += 1);
+        // Focusing the composer on a phone pops the keyboard over the chat.
+        if !crate::platform::is_touch() {
+            self.ui.focus_composer.update(|n| *n += 1);
+        }
     }
 
     pub fn open_home(&self) {

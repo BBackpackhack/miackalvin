@@ -120,6 +120,15 @@
 }
 .rail-folder-btn .mini { width: 100%; aspect-ratio: 1; border-radius: 6px; overflow: hidden; font-size: 0.55rem; display: grid; place-items: center; }
 .rail-folder-btn .mini img { width: 100%; height: 100%; object-fit: cover; }
+.rail-folder-btn .mini .rail-initials { width: 100%; height: 100%; display: grid; place-items: center; font-size: 0.55rem; font-weight: 700; color: var(--text-heading); }
+/* 2×2 preview anchored top-left like a folder of tiles */
+.rail-folder-btn { align-content: start; justify-content: stretch; }
+/* Guilds inside an open folder: the selection pill belongs on the rail's edge
+   (folder is 48px centred in the 72px rail). */
+.rail-folder .rail-item .rail-pill { left: calc((48px - var(--rail-w)) / 2); }
+.rail-folder .rail-item { width: 48px; }
+/* the open folder's own pill would double up with its guilds' pills */
+.rail-item:has(> .rail-folder.open) > .rail-pill { display: none; }
 /* Dragging servers: a bar shows where the item lands; "into" rings the tile. */
 body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-select: none; }
 .rail-item[data-drop="before"]::before, .rail-item[data-drop="after"]::after {
@@ -430,4 +439,39 @@ button.sidebar-header:hover { background: var(--bg-hover); }
   .nav-scrim { position: fixed; inset: 0; z-index: 65; background: var(--bg-overlay); animation: fade-in var(--motion-fast); }
   .mobile-only { display: inline-grid !important; }
   .main-header .topic, .header-search { display: none; }
+
+  /* Member list: overlay drawer from the right with a scrim */
+  .members { width: min(300px, 86vw); top: 0; z-index: 72; }
+  .members-scrim { position: fixed; inset: 0; z-index: 71; background: var(--bg-overlay); animation: fade-in var(--motion-fast); }
+
+  /* Header: room for the icons, title truncates */
+  .main-header { gap: 4px; padding-left: 6px; padding-right: 6px; }
+  .main-header .channel-title { min-width: 0; flex-shrink: 1; }
+  .main-header .channel-title h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Friends: the tab strip scrolls instead of overlapping the title */
+  .friends-home .main-header > div[style*="width:1px"] { display: none; }
+  .friends-home .main-header .channel-title h1 { display: none; }
+  .friends-home .main-header .tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; min-width: 0; }
+  .friends-home .main-header .tabs::-webkit-scrollbar { display: none; }
+  .friends-body { padding: var(--sp-3); }
+  .friend-row .actions .icon-btn { width: 40px; height: 40px; }
+
+  /* Composer clears the home indicator; 16px text stops iOS zooming in */
+  .composer { padding-bottom: max(var(--sp-3), env(safe-area-inset-bottom)); }
+  .composer [contenteditable], input, textarea, select { font-size: 16px; }
+
+  /* Bigger touch targets in the drawer */
+  .channel-item, .dm-item { min-height: 40px; }
+  .user-panel { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+}
+.members-scrim { display: none; }
+@media (max-width: 760px) { .members-scrim { display: block; } }
+
+/* Touch: a tapped message (focused row) shows its toolbar; no focus ring */
+.message:focus { outline: none; }
+@media (hover: none) {
+  .message-toolbar .icon-btn { width: 36px; height: 36px; }
+  .message:hover { background: transparent; }
+  .message:focus-within { background: color-mix(in srgb, var(--bg-hover) 55%, transparent); }
 }

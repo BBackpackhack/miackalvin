@@ -622,9 +622,9 @@ kbd, .kbd {
 }
 .name-fx-pulse { animation: name-pulse 2.4s ease-in-out infinite; }
 @keyframes name-pulse { 50% { opacity: 0.65; } }
-.name-font-rounded { font-family: Nunito, var(--stack-body); font-weight: 800; }
-.name-font-serif { font-family: Georgia, "Times New Roman", serif; }
-.name-font-mono { font-family: var(--stack-code); }
-.name-font-display { font-family: "Space Grotesk", var(--stack-heading); letter-spacing: -0.02em; font-weight: 800; }
-.name-font-hand { font-family: "Comic Neue", "Segoe Print", cursive; }
-.name-font-pixel { font-family: var(--stack-code); text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.9em; }
+.name-font-rounded { font-family: "Nunito", var(--stack-body); font-weight: 800; }
+.name-font-serif { font-family: "Lora", Georgia, serif; font-weight: 700; }
+.name-font-mono { font-family: "JetBrains Mono", var(--stack-code); font-weight: 700; }
+.name-font-display { font-family: "Space Grotesk", var(--stack-heading); letter-spacing: -0.02em; font-weight: 700; }
+.name-font-hand { font-family: "Comic Neue", cursive; font-weight: 700; }
+.name-font-pixel { font-family: "Silkscreen", var(--stack-code); font-weight: 400; letter-spacing: 0.02em; font-size: 0.92em; }

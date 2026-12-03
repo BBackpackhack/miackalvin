@@ -1,0 +1,12 @@
+Bundled fonts (all under the SIL Open Font License 1.1, full text in Inter-OFL.txt),
+latin subsets from Fontsource (https://fontsource.org):
+
+Nunito                 Copyright 2014 The Nunito Project Authors
+Fira Code              Copyright 2014 The Fira Code Project Authors
+Space Grotesk          Copyright 2020 The Space Grotesk Project Authors
+Lexend                 Copyright 2018 The Lexend Project Authors
+Lora                   Copyright 2011 The Lora Project Authors
+Atkinson Hyperlegible  Copyright 2020 Braille Institute of America, Inc.
+Comic Neue             Copyright 2014 The Comic Neue Project Authors
+Silkscreen             Copyright 2001 The Silkscreen Project Authors
+OpenDyslexic           Copyright 2019-2020 Abbie Gonzalez

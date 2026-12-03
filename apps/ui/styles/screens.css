@@ -200,10 +200,14 @@ button.instance-chip:hover { border-color: var(--accent); background: var(--bg-h
 @media (max-width: 900px) {
   .settings { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .settings-nav { padding: var(--sp-3); justify-content: flex-start; }
-  .settings-nav nav { width: 100%; flex-direction: row; overflow-x: auto; }
+  .settings-nav { padding-right: 64px; }
+  .settings-nav nav { width: 100%; flex-direction: row; overflow-x: auto; scrollbar-width: none; gap: 4px; }
+  .settings-nav nav::-webkit-scrollbar { display: none; }
+  .settings-nav nav > * { white-space: nowrap; flex: none; }
   .settings-nav h4 { display: none; }
-  .settings-content { padding: var(--sp-5); }
-  .settings-close { position: fixed; top: 8px; right: 12px; padding: 0; }
+  .settings-content { padding: var(--sp-4); padding-bottom: max(var(--sp-5), env(safe-area-inset-bottom)); }
+  .settings-close { position: fixed; top: 8px; right: 12px; padding: 0; z-index: 2; }
+  .settings-close .esc-hint, .settings-close span { display: none; }
 }
 
 /* Theme gallery */

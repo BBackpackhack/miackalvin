@@ -32,7 +32,11 @@ pub fn Shell() -> impl IntoView {
     };
     view! {
         <a class="skip-link" href="#chat-main">{t!("a11y.skip_to_chat")}</a>
-        <div class=move || if ctx.ui.nav_open.get() { "shell nav-open" } else { "shell" }>
+        <div
+            class=move || if ctx.ui.nav_open.get() { "shell nav-open" } else { "shell" }
+            on:touchstart=move |ev| swipe::start(&ev)
+            on:touchend=move |ev| swipe::end(ctx, &ev)
+        >
             <banner::ConnectionBanner/>
             <Show when=ready fallback=|| view! { <ShellLoading/> }>
                 <rail::GuildRail/>
@@ -62,6 +66,8 @@ pub fn Shell() -> impl IntoView {
                 </main>
                 <Show when=members_visible>
                     {move || ctx.ui.guild.get().map(|g| view! { <members::MemberList guild=g/> })}
+                    // narrow screens: the member list overlays the chat; tap outside closes it
+                    <div class="members-scrim" on:click=move |_| ctx.ui.members_open.set(false)></div>
                 </Show>
                 <Show when=move || ctx.ui.nav_open.get()>
                     <div class="nav-scrim" on:click=move |_| ctx.ui.nav_open.set(false)></div>
@@ -92,5 +98,79 @@ fn ShellLoading() -> impl IntoView {
                 <MessageSkeleton rows=7/>
             </div>
         </main>
+    }
+}
+
+/// Phone gestures: swipe right to open the server/channel drawer, left to
+/// close it (or the member list).
+mod swipe {
+    use crate::state::AppCtx;
+    use leptos::prelude::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        static START: Cell<Option<(f64, f64)>> = const { Cell::new(None) };
+    }
+
+    fn point(ev: &web_sys::TouchEvent, changed: bool) -> Option<(f64, f64)> {
+        let list = if changed {
+            ev.changed_touches()
+        } else {
+            ev.touches()
+        };
+        let t = list.get(0)?;
+        Some((t.client_x() as f64, t.client_y() as f64))
+    }
+
+    pub fn start(ev: &web_sys::TouchEvent) {
+        START.with(|s| {
+            s.set(if ev.touches().length() == 1 {
+                point(ev, false)
+            } else {
+                None
+            })
+        });
+    }
+
+    pub fn end(ctx: AppCtx, ev: &web_sys::TouchEvent) {
+        let Some((x0, y0)) = START.with(|s| s.take()) else {
+            return;
+        };
+        let Some((x1, y1)) = point(ev, true) else {
+            return;
+        };
+        if !crate::platform::is_narrow() {
+            return;
+        }
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        // mostly horizontal, and far enough to be deliberate
+        if dx.abs() < 60.0 || dx.abs() < dy.abs() * 1.5 {
+            return;
+        }
+        // don't steal horizontal scrolls (code blocks, tab strips, pickers)
+        if ev
+            .target()
+            .and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(t).ok())
+            .and_then(|e| {
+                e.closest("pre, .tabs, .xp-picker, .popover, .modal, [data-no-swipe]")
+                    .ok()
+                    .flatten()
+            })
+            .is_some()
+        {
+            return;
+        }
+        if dx > 0.0 {
+            if ctx.ui.members_open.get_untracked() {
+                ctx.ui.members_open.set(false);
+            } else if !ctx.ui.nav_open.get_untracked() {
+                ctx.ui.nav_open.set(true);
+            }
+        } else if ctx.ui.nav_open.get_untracked() {
+            ctx.ui.nav_open.set(false);
+        } else if ctx.ui.guild.get_untracked().is_some() && ctx.ui.channel.get_untracked().is_some()
+        {
+            ctx.ui.members_open.set(true);
+        }
     }
 }
