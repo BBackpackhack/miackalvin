@@ -103,6 +103,12 @@ publish() {
       }}' >"$out/latest.json"
   git rev-parse -q --verify "refs/tags/$tag" >/dev/null || git tag "$tag"
   local files=("$out"/*.AppImage "$out"/*.exe "$out/latest.json")
+  if gh release view "$tag" -R "$gh_repo" --json isDraft --jq .isDraft 2>/dev/null | grep -qx false &&
+     [ -z "${REPLACE_PUBLISHED:-}" ]; then
+    echo "$tag is already published. Bump the version in apps/desktop/tauri.conf.json and" >&2
+    echo "apps/desktop/Cargo.toml for a new release (or set REPLACE_PUBLISHED=1 to overwrite it)." >&2
+    exit 1
+  fi
   if gh release view "$tag" -R "$gh_repo" >/dev/null 2>&1; then
     gh release upload "$tag" -R "$gh_repo" --clobber "${files[@]}"
     echo "Updated $tag"; return
