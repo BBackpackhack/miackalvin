@@ -90,7 +90,8 @@
 .message:hover .hover-time { visibility: visible; }
 .message-header { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .message-author {
-  font-weight: 650;
+  /* same weight as names in the member list / user panel */
+  font-weight: 600;
   color: var(--text-heading);
   cursor: pointer;
   border: 0;
@@ -98,7 +99,7 @@
   /* colour only: `background: none` would also wipe a .name-gradient's
      gradient (this sheet loads later), leaving its transparent text unpainted */
   background-color: transparent;
-  font-size: 0.98rem;
+  font-size: 0.95rem;
 }
 .message-author:hover { text-decoration: underline; }
 .message-time { font-size: 0.72rem; color: var(--text-faint); }
