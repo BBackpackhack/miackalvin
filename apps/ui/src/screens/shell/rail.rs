@@ -26,7 +26,12 @@ pub fn GuildRail() -> impl IntoView {
     let numbered = move || items().into_iter().enumerate().collect::<Vec<_>>();
     let rail_key = |(top, i): &(usize, RailItem)| match i {
         RailItem::Guild(g) => format!("{top}-g{g}"),
-        RailItem::Folder { index, guilds, .. } => format!("{top}-f{index}-{guilds:?}"),
+        RailItem::Folder {
+            index,
+            guilds,
+            name,
+            color,
+        } => format!("{top}-f{index}-{guilds:?}-{name}-{color:?}"),
     };
     view! {
         <nav
@@ -269,14 +274,71 @@ fn RailFolder(
             })
         })
     };
+    // Unnamed folders are labelled by their servers, like "A, B, C".
     let label = if name.is_empty() {
-        "Folder".to_string()
+        let names: Vec<String> = ctx.peek(|s| {
+            gl.with_value(|g| {
+                g.iter()
+                    .filter_map(|x| s.guild(*x).map(|g| g.guild.name.clone()))
+                    .collect()
+            })
+        });
+        if names.is_empty() {
+            t!("rail.folder").to_string()
+        } else {
+            names.join(", ")
+        }
     } else {
-        name
+        name.clone()
     };
-    let style = color.map(|c| format!("--folder-color:{c}"));
+    let selected_inside = move || {
+        let cur = ctx.ui.guild.get();
+        gl.with_value(|g| cur.is_some_and(|c| g.contains(&c)))
+    };
+    let style = color.clone().map(|c| format!("--folder-color:{c}"));
+    let settings_open = RwSignal::new(false);
+    let menu = move |ev: web_sys::MouseEvent| {
+        ev.prevent_default();
+        let entries = vec![
+            MenuEntry::item(t!("rail.folder_settings"), IconName::Settings, move || {
+                settings_open.set(true)
+            }),
+            MenuEntry::item(t!("shell.mark_read"), IconName::Check, move || {
+                let unread: Vec<_> = ctx.peek(|s| {
+                    gl.with_value(|g| {
+                        s.channels()
+                            .filter(|c| {
+                                c.guild_id.is_some_and(|x| g.contains(&x)) && s.is_unread(c.id)
+                            })
+                            .map(|c| c.id)
+                            .collect()
+                    })
+                });
+                if let Some(c) = ctx.client() {
+                    leptos::task::spawn_local(async move {
+                        for ch in unread {
+                            let _ = c.ack(ch).await;
+                        }
+                    });
+                }
+            }),
+        ];
+        ctx.ui.context_menu.set(Some(ContextMenuState {
+            x: ev.client_x() as f64,
+            y: ev.client_y() as f64,
+            entries,
+        }));
+    };
+    let (fname, fcolor) = (name, color);
     view! {
-        <div class=move || format!("rail-item{}", if badge().unread && !open() { " unread" } else { "" }) data-rail-top=top>
+        <div
+            class=move || format!(
+                "rail-item rail-folder-item{}{}",
+                if badge().unread && !open() { " unread" } else { "" },
+                if selected_inside() && !open() { " selected" } else { "" },
+            )
+            data-rail-top=top
+        >
             <span class="rail-pill"></span>
             <div class=move || if open() { "rail-folder open" } else { "rail-folder" } style=style>
                 <button
@@ -287,18 +349,84 @@ fn RailFolder(
                     data-tooltip=label.clone()
                     data-tooltip-pos="right"
                     on:click=toggle
+                    on:contextmenu=menu
                 >
-                    {move || if open() {
-                        view! { <Icon name=IconName::Folder/> }.into_any()
-                    } else {
-                        gl.with_value(|g| g.iter().take(4).map(|x| view! { <span class="mini"><GuildIcon guild=*x/></span> }).collect_view()).into_any()
+                    <span class="folder-face folder-icon" aria-hidden="true"><Icon name=IconName::Folder/></span>
+                    <span class="folder-face folder-grid" aria-hidden="true">
+                        {gl.with_value(|g| g.iter().take(4).map(|x| view! { <span class="mini"><GuildIcon guild=*x/></span> }).collect_view())}
+                    </span>
+                    {move || {
+                        let b = badge();
+                        (b.mentions > 0 && !open()).then(|| view! { <Badge count=b.mentions/> })
                     }}
                 </button>
-                <Show when=open>
-                    {gl.with_value(|g| g.iter().enumerate().map(|(k, x)| view! { <RailGuild guild=*x top=top inner=k/> }).collect_view())}
-                </Show>
+                <div class="rail-folder-guilds">
+                    <Show when=open>
+                        {gl.with_value(|g| g.iter().enumerate().map(|(k, x)| view! { <RailGuild guild=*x top=top inner=k/> }).collect_view())}
+                    </Show>
+                </div>
             </div>
+            <Show when=move || settings_open.get()>
+                <FolderSettings index=index name=fname.clone() color=fcolor.clone() on_close=Callback::new(move |_| settings_open.set(false))/>
+            </Show>
         </div>
+    }
+}
+
+const FOLDER_COLORS: &[&str] = &[
+    "#7565ff", "#4f8cff", "#2bb5a8", "#3ecf8e", "#f5b84a", "#ff7a3d", "#f2545b", "#e467b0",
+    "#8d96a8",
+];
+
+/// Rename / recolour a folder (saved to the synced settings).
+#[component]
+fn FolderSettings(
+    index: usize,
+    name: String,
+    color: Option<String>,
+    on_close: Callback<()>,
+) -> impl IntoView {
+    let ctx = use_app();
+    let name = RwSignal::new(name);
+    let color = RwSignal::new(color.unwrap_or_else(|| FOLDER_COLORS[0].to_string()));
+    let save = move || {
+        let Some(c) = ctx.client() else { return };
+        let (n, col) = (
+            name.get_untracked().trim().to_string(),
+            color.get_untracked(),
+        );
+        let toaster = ctx.toaster;
+        leptos::task::spawn_local(async move {
+            let res = c
+                .update_settings(move |s| {
+                    if let Some(f) = s.guild_folders.get_mut(index) {
+                        f.name = n.chars().take(32).collect();
+                        f.color = miackalvin_proto::models::Color::parse_css(&col);
+                    }
+                })
+                .await;
+            if let Err(e) = res {
+                toaster.error(t!("shell.rail_save_failed"), e.user_message());
+            }
+        });
+        on_close.run(());
+    };
+    view! {
+        <Modal title=t!("rail.folder_settings").to_string() on_close=on_close>
+            <form class="modal-body" on:submit=move |ev| { ev.prevent_default(); save(); }>
+                <Input value=name label=t!("rail.folder_name") placeholder=t!("rail.folder_name.placeholder").to_string() autofocus=true/>
+                <ColorPicker
+                    label=t!("rail.folder_color")
+                    value=Signal::derive(move || color.get())
+                    on_change=Callback::new(move |c: String| color.set(c))
+                    presets=FOLDER_COLORS
+                />
+                <div class="row-end">
+                    <Button variant=Variant::Ghost on_click=move |_| on_close.run(())>{t!("common.cancel")}</Button>
+                    <Button submit=true>{t!("common.save")}</Button>
+                </div>
+            </form>
+        </Modal>
     }
 }
 
