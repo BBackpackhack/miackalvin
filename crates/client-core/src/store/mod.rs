@@ -302,6 +302,28 @@ impl Store {
         }
     }
 
+    /// A user's public profile changed: update every copy the store holds.
+    fn apply_user(&mut self, u: &User, ch: &mut Changes) {
+        self.cache_user(u, ch);
+        for g in self.guilds.values_mut() {
+            if let Some(m) = g.members.get_mut(&u.id) {
+                m.user = u.clone();
+                ch.guilds.insert(g.guild.id);
+                ch.slices |= Slices::MEMBERS;
+            }
+        }
+        if let Some(r) = self.relationships.get_mut(&u.id) {
+            r.user = u.clone();
+            ch.add(Slices::RELATIONSHIPS);
+        }
+        for c in self.channels.values_mut() {
+            if let Some(x) = c.recipients.iter_mut().find(|x| x.id == u.id) {
+                *x = u.clone();
+                ch.slices |= Slices::CHANNELS;
+            }
+        }
+    }
+
     fn my_id(&self) -> Option<UserId> {
         self.me.as_ref().map(|m| m.profile.user.id)
     }
@@ -570,31 +592,12 @@ impl Store {
             Event::BanRemove { .. } => {}
 
             // ── users & presence ──
-            Event::UserUpdate(u) => {
-                self.cache_user(u, ch);
-                for g in self.guilds.values_mut() {
-                    if let Some(m) = g.members.get_mut(&u.id) {
-                        m.user = u.clone();
-                        ch.guilds.insert(g.guild.id);
-                        ch.slices |= Slices::MEMBERS;
-                    }
-                }
-                if let Some(r) = self.relationships.get_mut(&u.id) {
-                    r.user = u.clone();
-                    ch.add(Slices::RELATIONSHIPS);
-                }
-                for c in self.channels.values_mut() {
-                    if let Some(x) = c.recipients.iter_mut().find(|x| x.id == u.id) {
-                        *x = u.clone();
-                        ch.slices |= Slices::CHANNELS;
-                    }
-                }
-            }
+            Event::UserUpdate(u) => self.apply_user(u, ch),
             Event::CurrentUserUpdate(me) => {
-                self.users
-                    .insert(me.profile.user.id, me.profile.user.clone());
                 self.me = Some((**me).clone());
                 ch.add(Slices::ME | Slices::USERS);
+                // Your own copies in member lists / DMs carry the profile too.
+                self.apply_user(&me.profile.user, ch);
             }
             Event::PresenceUpdate(p) => {
                 self.presences.insert(p.user_id, p.clone());

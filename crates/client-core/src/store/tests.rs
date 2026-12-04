@@ -1008,3 +1008,20 @@ fn local_mentions_survive_resync_and_reach_listeners() {
     shared.apply(&Event::Ready(Box::new(ready)));
     assert_eq!(shared.read(|s| s.local_mention_count(vault)), 1);
 }
+
+#[test]
+fn own_profile_update_restyles_member_copy() {
+    let mut f = fixture();
+    let mut me = f.me.clone();
+    me.name_style.font = Some("pixel".into());
+    let ch = f
+        .store
+        .apply(&Event::CurrentUserUpdate(Box::new(current(&me))));
+    assert!(ch.slices.contains(Slices::MEMBERS));
+    let m = f.store.member(f.guild, me.id).unwrap();
+    assert_eq!(m.user.name_style.font.as_deref(), Some("pixel"));
+    assert_eq!(
+        f.store.user(me.id).unwrap().name_style.font.as_deref(),
+        Some("pixel")
+    );
+}

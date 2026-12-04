@@ -10,7 +10,7 @@ use crate::state::{AppCtx, Popout, use_app};
 use crate::t;
 use chrono::NaiveDate;
 use leptos::prelude::*;
-use miackalvin_client_core::store::{MessageText, PendingState};
+use miackalvin_client_core::store::{MessageText, PendingState, Slices};
 use miackalvin_proto::models::*;
 use miackalvin_proto::{ChannelId, Permissions};
 
@@ -59,16 +59,23 @@ pub fn MessageView(row: Row, channel: ChannelId) -> impl IntoView {
     }
 }
 
-fn author_style(ctx: &AppCtx, m: &Message) -> (String, String) {
-    let role = m
-        .guild_id
-        .and_then(|g| ctx.peek(|s| s.member_color(g, m.author.id)));
-    // The live user (profile edits show on old messages too), else the
-    // author snapshot the message carries.
-    let style = ctx
-        .peek(|s| s.user(m.author.id).map(|u| u.name_style.clone()))
-        .unwrap_or_else(|| m.author.name_style.clone());
-    format::name_style(&style, role.as_ref())
+/// Reactive: profile and role-colour edits restyle messages already shown.
+fn author_style(
+    ctx: &AppCtx,
+    m: &Message,
+) -> impl Fn() -> (String, String) + Clone + 'static + use<> {
+    let (guild, author, snapshot) = (m.guild_id, m.author.id, m.author.name_style.clone());
+    let ctx = *ctx;
+    move || {
+        let (role, style) = ctx.store(Slices::USERS | Slices::MEMBERS | Slices::ROLES, |s| {
+            (
+                guild.and_then(|g| s.member_color(g, author)),
+                // The live user, else the author snapshot the message carries.
+                s.user(author).map(|u| u.name_style.clone()),
+            )
+        });
+        format::name_style(&style.unwrap_or_else(|| snapshot.clone()), role.as_ref())
+    }
 }
 
 fn open_popout(ctx: AppCtx, m: &Message, ev: &web_sys::MouseEvent) {
@@ -131,7 +138,7 @@ fn UserMessage(
     let full_time = dates::full(local);
     let short_time = dates::clock(local);
     let name = ctx.peek(|s| s.display_name(msg.guild_id, msg.author.id));
-    let (name_css, name_cls) = author_style(&ctx, &msg);
+    let author_css = author_style(&ctx, &msg);
     let avatar_key = msg
         .guild_id
         .and_then(|g| ctx.peek(|s| s.member(g, msg.author.id).and_then(|m| m.avatar.clone())))
@@ -276,8 +283,8 @@ fn UserMessage(
                                     // its own font settings, so names looked different from the
                                     // member list. Keyboard-operable like a button.
                                     <span
-                                        class=format!("message-author {name_cls}")
-                                        style=name_css.clone()
+                                        class={ let a = author_css.clone(); move || format!("message-author {}", a().1) }
+                                        style={ let a = author_css.clone(); move || a().0 }
                                         role="button"
                                         tabindex="0"
                                         on:click=move |ev| open_popout(ctx, &m, &ev)
