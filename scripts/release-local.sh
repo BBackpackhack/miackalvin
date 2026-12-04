@@ -87,6 +87,9 @@ publish() {
     base64 -d <"$f" | grep -q "version:$version" ||
       { echo "$f isn't bound to version $version (rebuild with tauri-cli >= $tauri_min)" >&2; exit 1; }
   done
+  git fetch -q origin 2>/dev/null || true
+  git branch -r --contains HEAD 2>/dev/null | grep -q . ||
+    { echo "HEAD isn't on GitHub yet: run 'git push' first, then '$0 publish'" >&2; exit 1; }
   local base=https://github.com/$gh_repo/releases/download/$tag
   sig() { cat "$out/$1.sig"; }
   local appimage exe
