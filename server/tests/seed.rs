@@ -27,12 +27,22 @@ async fn builtin_catalogue_is_seeded_and_served() {
         .iter()
         .map(|d| d.name.as_str())
         .collect();
-    for want in ["Neon Ring", "Sparkles", "Flames", "Sakura Petals", "Frost"] {
+    for want in [
+        "Aurora Halo",
+        "Royal Crown",
+        "Cat Ears",
+        "Hologram",
+        "Galaxy Orbit",
+    ] {
         assert!(names.contains(&want), "missing {want}: {names:?}");
     }
     assert!(catalog.decorations.iter().all(|d| d.image.animated));
-    // Seeded effects from the migration are still there too.
-    assert!(!catalog.effects.is_empty());
+    // The current built-in effects replaced the migration's first set.
+    let fx: Vec<&str> = catalog.effects.iter().map(|e| e.name.as_str()).collect();
+    for want in ["Starlight", "Cherry Breeze", "Northern Lights"] {
+        assert!(fx.contains(&want), "missing {want}: {fx:?}");
+    }
+    assert!(!fx.contains(&"Sakura Drift"), "{fx:?}");
 
     let sounds: Vec<Sound> = alice.get(routes::DEFAULT_SOUNDS, &[]).await.unwrap();
     assert!(sounds.len() >= 8, "{} sounds", sounds.len());
@@ -78,8 +88,67 @@ async fn seeding_is_skipped_when_catalogues_exist() {
     let alice = srv.user("alice").await;
     let catalog: CosmeticsCatalog = alice.get(routes::COSMETICS, &[]).await.unwrap();
     let sounds: Vec<Sound> = alice.get(routes::DEFAULT_SOUNDS, &[]).await.unwrap();
-    assert_eq!(catalog.decorations.len(), 8);
+    assert_eq!(catalog.decorations.len(), 10);
+    assert_eq!(catalog.effects.len(), 12);
     assert_eq!(sounds.len(), 8);
+}
+
+#[tokio::test]
+async fn a_new_builtin_revision_replaces_and_unequips_the_old_one() {
+    let srv = seeded().await;
+    let alice = srv.user("alice").await;
+    let db = &srv.state.db;
+    // Pretend the instance has revision 1: an old built-in decoration and
+    // effect that alice wears, plus an admin's own decoration.
+    let old_deco = uuid::Uuid::now_v7();
+    let custom = uuid::Uuid::now_v7();
+    for (id, pack) in [(old_deco, "Built-in"), (custom, "Custom")] {
+        sqlx::query("INSERT INTO avatar_decorations (id, name, image_key, pack) VALUES ($1, 'Old', 'x/y.png', $2)")
+            .bind(id)
+            .bind(pack)
+            .execute(db)
+            .await
+            .unwrap();
+    }
+    let old_fx: uuid::Uuid = sqlx::query_scalar("SELECT id FROM profile_effects LIMIT 1")
+        .fetch_one(db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE users SET avatar_decoration_id = $1, profile_effect_id = $2 WHERE username = 'alice'")
+        .bind(old_deco)
+        .bind(old_fx)
+        .execute(db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE builtin_versions SET version = 1")
+        .execute(db)
+        .await
+        .unwrap();
+
+    miackalvin_server::seed::seed_builtin_content(
+        db,
+        srv.state.storage.as_ref(),
+        &srv.state.config,
+    )
+    .await
+    .unwrap();
+
+    let catalog: CosmeticsCatalog = alice.get(routes::COSMETICS, &[]).await.unwrap();
+    assert_eq!(
+        catalog.decorations.len(),
+        11,
+        "10 built-in + the admin's own"
+    );
+    assert!(catalog.decorations.iter().any(|d| d.id.0 == custom));
+    assert!(!catalog.decorations.iter().any(|d| d.id.0 == old_deco));
+    assert!(!catalog.effects.iter().any(|e| e.id.0 == old_fx));
+    let (d, e): (Option<uuid::Uuid>, Option<uuid::Uuid>) = sqlx::query_as(
+        "SELECT avatar_decoration_id, profile_effect_id FROM users WHERE username = 'alice'",
+    )
+    .fetch_one(db)
+    .await
+    .unwrap();
+    assert_eq!((d, e), (None, None), "removed items are unequipped");
 }
 
 #[tokio::test]

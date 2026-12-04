@@ -126,6 +126,7 @@ button.instance-chip:hover { border-color: var(--accent); background: var(--bg-h
   animation: settings-in var(--motion-normal) var(--ease-out);
 }
 @keyframes settings-in { from { opacity: 0; transform: scale(1.03); } to { opacity: 1; transform: none; } }
+.settings:has(.profile-editor) { grid-template-columns: minmax(220px, 1fr) minmax(0, 1060px) minmax(64px, 0.6fr); }
 .settings-nav {
   display: flex;
   justify-content: flex-end;
@@ -306,24 +307,73 @@ button.instance-chip:hover { border-color: var(--accent); background: var(--bg-h
 .profile-modal .pc-avatar { top: 108px; }
 .mutual-guild { display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: var(--radius-sm); }
 .mutual-guild:hover { background: var(--bg-hover); }
-.profile-editor { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--sp-6); align-items: start; }
+.profile-editor { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--sp-6); align-items: start; padding-bottom: 72px; }
 .profile-editor .preview-sticky { position: sticky; top: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
-.cosmetic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: var(--sp-2); }
-.cosmetic-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 8px;
-  border: 2px solid transparent;
-  border-radius: var(--radius-md);
-  background: var(--bg-input);
-  font-size: 0.75rem;
-  color: var(--text-muted);
+.pe-form { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.pe-section {
+  display: flex; flex-direction: column; gap: var(--sp-3);
+  padding: var(--sp-4);
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
 }
-.cosmetic-tile[aria-pressed="true"] { border-color: var(--accent); color: var(--text-heading); }
-.cosmetic-tile .tile-art { width: 64px; height: 64px; border-radius: var(--radius-sm); background: var(--bg-active); display: grid; place-items: center; overflow: hidden; position: relative; }
-@media (max-width: 1000px) { .profile-editor { grid-template-columns: 1fr; } }
+.pe-title { margin: 0; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
+.pe-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--sp-3); }
+.pe-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.pe-clear { font-size: 0.8rem; }
+.pe-pair { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.pe-media { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: var(--sp-2); }
+.pe-media-btn {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px; cursor: pointer;
+  border-radius: var(--radius-md); background: var(--bg-input); border: 1px solid transparent;
+  transition: border-color .15s, background .15s;
+}
+.pe-media-btn:hover { border-color: var(--accent); }
+.pe-media-btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pe-media-art { flex: none; display: grid; place-items: center; }
+.pe-media-art.banner { width: 72px; height: 40px; border-radius: var(--radius-sm); }
+.pe-media-text { display: flex; flex-direction: column; min-width: 0; flex: 1; font-size: 0.85rem; line-height: 1.3; }
+.pe-media-text .muted { font-size: 0.75rem; }
+.pe-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--sp-2); }
+.pe-chip {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 56px; padding: 8px; overflow: hidden;
+  border-radius: var(--radius-md); border: 2px solid transparent; background: var(--bg-input);
+  color: var(--text-normal); font-weight: 600; transition: border-color .15s, background .15s;
+}
+.pe-chip > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; }
+.pe-chip small { font-size: 0.7rem; font-weight: 500; color: var(--text-muted); }
+.pe-chip:hover { background: var(--bg-hover); }
+.pe-chip[aria-checked="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg-input)); }
+.cosmetic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: var(--sp-2); }
+.cosmetic-tile {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 10px 6px 8px;
+  border: 2px solid transparent; border-radius: var(--radius-md);
+  background: var(--bg-input);
+  font-size: 0.75rem; color: var(--text-muted);
+  transition: border-color .15s, background .15s, transform .15s;
+}
+.cosmetic-tile:hover { background: var(--bg-hover); color: var(--text-normal); transform: translateY(-1px); }
+.cosmetic-tile[aria-pressed="true"] { border-color: var(--accent); color: var(--text-heading); background: color-mix(in srgb, var(--accent) 12%, var(--bg-input)); }
+.cosmetic-tile .tile-art { width: 76px; height: 76px; display: grid; place-items: center; position: relative; }
+.cosmetic-tile .cosmetic-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.cosmetic-grid.effects { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); }
+.cosmetic-tile .tile-art.fx-tile { width: 100%; height: 84px; border-radius: var(--radius-sm); overflow: hidden; background: var(--bg-app); }
+.fx-tile-banner { position: absolute; inset: 0 0 45% 0; opacity: .9; }
+.unsaved-bar {
+  position: sticky; bottom: 12px; z-index: 5; margin-top: var(--sp-4);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px 12px 10px 16px; border-radius: var(--radius-md);
+  background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text-heading); font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0,0,0,.35);
+  animation: unsaved-in .2s ease-out;
+}
+@keyframes unsaved-in { from { transform: translateY(12px); opacity: 0; } }
+@media (max-width: 1000px) {
+  .profile-editor { grid-template-columns: 1fr; }
+  .profile-editor .preview-sticky { position: static; order: -1; }
+}
 
 /* ─────────────────────────────── Palette / misc modals ─────────────────────────────── */
 

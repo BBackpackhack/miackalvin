@@ -113,10 +113,22 @@ pub enum EffectRenderer {
         colors: Vec<super::Color>,
         /// Particles per second.
         rate: f32,
-        /// "rise" | "fall" | "orbit" | "burst" | "drift"
+        /// "rise" | "fall" | "orbit" | "burst" | "drift" | "sway" | "float" |
+        /// "twinkle" | "swirl"
         motion: String,
         #[serde(default = "one")]
         size: f32,
+        /// Sprite drawn when there's no `sprite`: "circle" (default) | "star" |
+        /// "sparkle" | "petal" | "heart" | "snowflake" | "spark" | "confetti" |
+        /// "bubble" | "orb" | "leaf".
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        shape: String,
+        /// Soft light around each particle.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        glow: bool,
+        /// Max spin, radians per second.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        spin: f32,
     },
     /// Animated gradient sweep / aurora behind the profile card.
     Gradient {
@@ -130,6 +142,10 @@ pub enum EffectRenderer {
 
 fn one() -> f32 {
     1.0
+}
+
+fn is_zero(x: &f32) -> bool {
+    *x == 0.0
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

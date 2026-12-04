@@ -537,6 +537,9 @@ async fn cosmetics_and_default_sounds() {
                 rate,
                 motion: motion.into(),
                 size: 1.0,
+                shape: "snowflake".into(),
+                glow: true,
+                spin: 1.0,
             },
             pack: "Winter".into(),
         };

@@ -12,7 +12,22 @@ use leptos::prelude::*;
 use miackalvin_proto::models::{Asset, Color, CosmeticsCatalog, EffectRenderer, Sound};
 use miackalvin_proto::rest::{CreateDecorationRequest, CreateEffectRequest, UploadKind};
 
-const MOTIONS: &[&str] = &["rise", "fall", "orbit", "burst", "drift"];
+const MOTIONS: &[&str] = &[
+    "rise", "fall", "orbit", "burst", "drift", "sway", "float", "twinkle", "swirl",
+];
+const SHAPES: &[&str] = &[
+    "circle",
+    "star",
+    "sparkle",
+    "petal",
+    "heart",
+    "snowflake",
+    "spark",
+    "confetti",
+    "bubble",
+    "orb",
+    "leaf",
+];
 
 #[component]
 pub fn Cosmetics() -> impl IntoView {
@@ -110,6 +125,9 @@ fn EffectEditor(
     let rate = RwSignal::new(12.0f32);
     let motion = RwSignal::new("fall".to_string());
     let size = RwSignal::new(1.0f32);
+    let shape = RwSignal::new("star".to_string());
+    let glow = RwSignal::new(true);
+    let spin = RwSignal::new(1.5f32);
     let speed = RwSignal::new(0.8f32);
     let angle = RwSignal::new(120.0f32);
     let overlay = RwSignal::new(None::<Asset>);
@@ -128,6 +146,9 @@ fn EffectEditor(
                 rate: rate.get(),
                 motion: motion.get(),
                 size: size.get(),
+                shape: shape.get(),
+                glow: glow.get(),
+                spin: spin.get(),
             }),
             Kind::Gradient => Some(EffectRenderer::Gradient {
                 colors: cols,
@@ -218,6 +239,12 @@ fn EffectEditor(
                             <Select label=t!("admin.fx_motion") value=Signal::derive(move || motion.get())
                                 options=MOTIONS.iter().map(|m| (m.to_string(), m.to_string())).collect()
                                 on_change=move |v: String| motion.set(v)/>
+                            <Select label="Shape" value=Signal::derive(move || shape.get())
+                                options=SHAPES.iter().map(|m| (m.to_string(), m.to_string())).collect()
+                                on_change=move |v: String| shape.set(v)/>
+                            <div class="field"><span class="field-label">"Spin"</span>
+                                <Slider value=Signal::derive(move || spin.get()) min=0.0 max=6.0 step=0.5 label="Spin" format=|v| format!("{v:.1}") on_input=move |v| spin.set(v)/></div>
+                            <Checkbox label="Glow".to_string() checked=Signal::derive(move || glow.get()) on_toggle=move |v| glow.set(v)/>
                         }.into_any(),
                         Kind::Gradient => view! {
                             <div class="field"><span class="field-label">{t!("admin.fx_speed")}</span>

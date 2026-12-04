@@ -8,6 +8,14 @@ pub enum Motion {
     Orbit,
     Burst,
     Drift,
+    /// Falling while swaying side to side (leaves, petals, snow).
+    Sway,
+    /// Rising while swaying (bubbles, hearts).
+    Float,
+    /// Appearing in place, pulsing in and out (stars, fireflies).
+    Twinkle,
+    /// Spiralling slowly around the centre (galaxies).
+    Swirl,
 }
 
 impl Motion {
@@ -17,6 +25,10 @@ impl Motion {
             "orbit" => Self::Orbit,
             "burst" => Self::Burst,
             "drift" => Self::Drift,
+            "sway" => Self::Sway,
+            "float" => Self::Float,
+            "twinkle" => Self::Twinkle,
+            "swirl" => Self::Swirl,
             _ => Self::Rise,
         }
     }
@@ -35,6 +47,11 @@ pub struct Particle {
     /// For orbit motion: angle + radius.
     pub angle: f32,
     pub radius: f32,
+    /// Rotation of the sprite (radians) and its rate.
+    pub rot: f32,
+    pub vrot: f32,
+    /// Per-particle phase for sway / twinkle.
+    pub phase: f32,
 }
 
 impl Particle {
@@ -73,6 +90,8 @@ pub struct ParticleSystem {
     /// Particles per second.
     pub rate: f32,
     pub size: f32,
+    /// Max rotation speed (radians/s) for spinning sprites.
+    pub spin: f32,
     pub colors: usize,
     pub particles: Vec<Particle>,
     pub max: usize,
@@ -96,6 +115,7 @@ impl ParticleSystem {
             motion,
             rate: rate.clamp(0.0, 200.0),
             size: size.clamp(0.2, 4.0),
+            spin: 0.0,
             colors: colors.max(1),
             particles: Vec::new(),
             max: 240,
@@ -111,7 +131,7 @@ impl ParticleSystem {
         let color = (r.next_f32() * self.colors as f32) as usize % self.colors;
         let life = r.range(1.6, 3.4);
         let (x, y, vx, vy, angle, radius) = match self.motion {
-            Motion::Rise => (
+            Motion::Rise | Motion::Float => (
                 r.range(0.0, w),
                 h + 4.0,
                 r.range(-8.0, 8.0),
@@ -119,7 +139,7 @@ impl ParticleSystem {
                 0.0,
                 0.0,
             ),
-            Motion::Fall => (
+            Motion::Fall | Motion::Sway => (
                 r.range(0.0, w),
                 -4.0,
                 r.range(-10.0, 10.0),
@@ -145,7 +165,22 @@ impl ParticleSystem {
                 let rad = r.range(0.25, 0.48) * w.min(h);
                 (0.0, 0.0, 0.0, 0.0, a, rad)
             }
+            Motion::Twinkle => (r.range(0.0, w), r.range(0.0, h), 0.0, 0.0, 0.0, 0.0),
+            Motion::Swirl => {
+                let a = r.range(0.0, std::f32::consts::TAU);
+                let rad = r.range(0.15, 0.75) * w.max(h) * 0.5;
+                (0.0, 0.0, 0.0, 0.0, a, rad)
+            }
         };
+        let slow = matches!(self.motion, Motion::Sway | Motion::Float);
+        let (vx, vy) = if slow { (vx * 0.5, vy * 0.6) } else { (vx, vy) };
+        let life = match self.motion {
+            Motion::Sway | Motion::Float | Motion::Swirl => life * 1.8,
+            _ => life,
+        };
+        let rot = r.range(0.0, std::f32::consts::TAU);
+        let vrot = r.range(-1.0, 1.0) * self.spin;
+        let phase = r.range(0.0, std::f32::consts::TAU);
         self.particles.push(Particle {
             x,
             y,
@@ -157,6 +192,9 @@ impl ParticleSystem {
             color,
             angle,
             radius,
+            rot,
+            vrot,
+            phase,
         });
     }
 
@@ -173,11 +211,24 @@ impl ParticleSystem {
         let (cx, cy) = (self.width / 2.0, self.height / 2.0);
         for p in &mut self.particles {
             p.age += dt;
+            p.rot += p.vrot * dt;
             match self.motion {
                 Motion::Orbit => {
                     p.angle += dt * 0.9;
                     p.x = cx + p.angle.cos() * p.radius;
                     p.y = cy + p.angle.sin() * p.radius * 0.6;
+                }
+                Motion::Swirl => {
+                    p.angle += dt * (18.0 / p.radius.max(6.0));
+                    p.radius = (p.radius - dt * 4.0).max(2.0);
+                    p.x = cx + p.angle.cos() * p.radius;
+                    p.y = cy + p.angle.sin() * p.radius * 0.55;
+                }
+                Motion::Twinkle => {}
+                Motion::Sway | Motion::Float => {
+                    let w = (p.age * 1.7 + p.phase).sin();
+                    p.x += (p.vx + w * 22.0) * dt;
+                    p.y += p.vy * dt;
                 }
                 _ => {
                     p.x += p.vx * dt;
