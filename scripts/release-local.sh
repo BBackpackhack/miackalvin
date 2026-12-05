@@ -49,7 +49,10 @@ build() {
   local tdir=$repo/target/desktop
   # AppImage: built in an Ubuntu 22.04 container (deploy/release-linux.Dockerfile)
   # so it runs on older distros and bundles the WebKitGTK we test against.
-  local img=miackalvin-release-linux cache=$HOME/.cache/miackalvin-build
+  # Tagged by the Dockerfile's hash, so editing it (e.g. adding a bundled
+  # GStreamer plugin) rebuilds the image instead of reusing a stale one.
+  local img cache=$HOME/.cache/miackalvin-build
+  img=miackalvin-release-linux:$(sha256sum deploy/release-linux.Dockerfile | cut -c1-12)
   docker image inspect "$img" >/dev/null 2>&1 ||
     docker build -t "$img" -f deploy/release-linux.Dockerfile deploy
   mkdir -p "$cache/registry" "$cache/home"
