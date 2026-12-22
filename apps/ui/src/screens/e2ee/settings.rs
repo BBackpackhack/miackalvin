@@ -105,7 +105,7 @@ fn OwnDevices() -> impl IntoView {
         });
     };
     view! {
-        <div class="col" style="gap:8px">
+        <div class="col" style="gap:8px" id="e2ee-devices">
             <h4 class="e2ee-subtitle">{t!("e2ee.your_devices")}</h4>
             <p class="muted" style="font-size:.85rem;margin:0">{t!("e2ee.your_devices.body")}</p>
             {move || {
@@ -326,7 +326,7 @@ fn Backup() -> impl IntoView {
     };
 
     view! {
-        <div class="card col e2ee-card" style="gap:12px">
+        <div class="card col e2ee-card" style="gap:12px" id="e2ee-backup">
             <h4 class="e2ee-subtitle">{t!("e2ee.backup")}</h4>
             <p class="muted" style="font-size:.85rem;margin:0">{t!("e2ee.backup.body")}</p>
             {move || match step.get() {
@@ -347,6 +347,14 @@ fn Backup() -> impl IntoView {
                                 <Button icon=IconName::Key on_click=generate>{t!("e2ee.backup.setup")}</Button>
                                 <Button variant=Variant::Secondary on_click=move |_| { error.set(None); step.set(BackupStep::Passphrase); }>{t!("e2ee.backup.passphrase")}</Button>
                                 {b.auto.then(|| view! { <Button variant=Variant::Secondary icon=IconName::Refresh on_click=backup_now>{t!("e2ee.backup.now")}</Button> })}
+                                {b.auto.then(|| view! { <Button variant=Variant::Secondary icon=IconName::Mail on_click=move |_| {
+                                    let Some(m) = manager(&ctx) else { return };
+                                    leptos::task::spawn_local(async move {
+                                        if let Some(k) = m.recovery_key_display().await {
+                                            super::email_unlock_link(&ctx, &k);
+                                        }
+                                    });
+                                }>{t!("e2ee.recovery.email_again")}</Button> })}
                                 {exists.then(|| view! { <Button variant=Variant::Ghost icon=IconName::Download on_click=open_restore>{t!("e2ee.backup.restore")}</Button> })}
                             </div>
                         </div>
@@ -354,7 +362,7 @@ fn Backup() -> impl IntoView {
                 }
                 BackupStep::Show(key) => {
                     let groups: Vec<String> = key.split(' ').map(str::to_string).collect();
-                    let (k1, k2) = (key.clone(), key.clone());
+                    let (k1, k2, k3) = (key.clone(), key.clone(), key.clone());
                     view! {
                         <div class="col" style="gap:10px">
                             <h4 style="margin:0">{t!("e2ee.recovery.title")}</h4>
@@ -362,8 +370,10 @@ fn Backup() -> impl IntoView {
                             <div class="e2ee-recovery-key" aria-label="Recovery key">
                                 {groups.into_iter().map(|g| view! { <code>{g}</code> }).collect_view()}
                             </div>
+                            <p class="faint" style="margin:0;font-size:.8rem">{t!("e2ee.recovery.email_hint")}</p>
                             <div class="row" style="flex-wrap:wrap">
                                 <Button variant=Variant::Secondary icon=IconName::Copy on_click=move |_| { crate::platform::copy_to_clipboard(&k1); ctx.toaster.success(t!("common.copied")); }>{t!("common.copy")}</Button>
+                                <Button variant=Variant::Secondary icon=IconName::Mail on_click=move |_| super::email_unlock_link(&ctx, &k3)>{t!("e2ee.recovery.email")}</Button>
                                 <Button variant=Variant::Secondary icon=IconName::Download on_click=move |_| {
                                     crate::platform::download_text("miackalvin-recovery-key.txt", &format!("Miackalvin recovery key\n\n{k2}\n\nKeep this somewhere safe. Anyone with it can read your encrypted message backup.\n"), "text/plain");
                                 }>{t!("e2ee.recovery.download")}</Button>

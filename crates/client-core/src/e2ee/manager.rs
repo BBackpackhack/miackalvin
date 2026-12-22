@@ -1971,6 +1971,16 @@ impl E2eeManager {
         Ok(())
     }
 
+    /// The recovery key this device keeps (display form), if any: lets the
+    /// user send themselves an unlock link again later.
+    pub async fn recovery_key_display(&self) -> Option<String> {
+        let st = self.inner.state.lock().await;
+        let raw = st.local.recovery_key.as_ref()?;
+        RecoveryKey::from_bytes(raw.as_slice())
+            .ok()
+            .map(|k| k.to_display_string().to_string())
+    }
+
     /// Refresh the backup now (recovery-key backups made on this device).
     pub async fn backup_now(&self) -> Result<()> {
         let mut st = self.inner.state.lock().await;
@@ -1985,15 +1995,24 @@ impl E2eeManager {
     }
 
     /// Which secret the server's backup needs, or `None` if there is none.
+    ///
+    /// Also refreshes the "backup exists" flag in the view: a backup made
+    /// on another device since this one started shows up here.
     pub async fn backup_kind(&self) -> Result<Option<BackupKindView>> {
-        match self.http()?.key_backup().await {
-            Ok(b) => Ok(Some(match backup_kind(&b.kdf_params).map_err(crypto)? {
+        let res = match self.http()?.key_backup().await {
+            Ok(b) => Some(match backup_kind(&b.kdf_params).map_err(crypto)? {
                 BackupKind::RecoveryKey => BackupKindView::RecoveryKey,
                 BackupKind::Passphrase => BackupKindView::Passphrase,
-            })),
-            Err(e) if e.is_not_found() => Ok(None),
-            Err(e) => Err(e),
+            }),
+            Err(e) if e.is_not_found() => None,
+            Err(e) => return Err(e),
+        };
+        let mut st = self.inner.state.lock().await;
+        if st.backup_on_server != Some(res.is_some()) {
+            st.backup_on_server = Some(res.is_some());
+            self.publish_locked(&st);
         }
+        Ok(res)
     }
 
     /// Restore the master key and message history from the server backup.
@@ -2062,6 +2081,55 @@ impl E2eeManager {
         };
         self.decrypt_store(None).await;
         Ok(report)
+    }
+
+    /// Last resort when the security key is lost (no device holds it and
+    /// there is no usable backup): make a new security key here and sign
+    /// this device with it.
+    ///
+    /// Devices signed by the old key stop counting as verified and are
+    /// removed from encrypted conversations until they restore the new key;
+    /// contacts who verified us see that our key changed. If this device
+    /// keeps the recovery key, the backup is refreshed right away with the
+    /// new key; otherwise the caller should offer to set up a new backup.
+    pub async fn reset_security_key(&self) -> Result<()> {
+        let mut st = self.inner.state.lock().await;
+        let me = st.me.ok_or_else(|| e2ee_err("not signed in"))?;
+        let own = client_of(&mut st)?.device_id();
+        let local_key = client_of(&mut st)?.identity().public_key().to_vec();
+        self.refresh_keys_locked(&mut st, me).await?;
+        let device = st
+            .keys
+            .get(&me)
+            .and_then(|k| k.devices.iter().find(|d| d.id == own).cloned())
+            .ok_or_else(|| e2ee_err("This device isn't registered for encryption yet."))?;
+        if !own_record_matches(&device, &local_key) {
+            return Err(e2ee_err(
+                "The server lists a different key for this device; refusing to sign it.",
+            ));
+        }
+        let master = MasterKey::generate().map_err(crypto)?;
+        let req = master
+            .cross_signing_request(me, std::slice::from_ref(&device))
+            .map_err(crypto)?;
+        // Keep the seed before publishing: a crash after the upload must not
+        // lose the only copy of the key the server now lists.
+        st.local.master_seed = Some(Bytes(master.to_bytes().to_vec()));
+        st.master = Some(master);
+        st.local_dirty = true;
+        self.persist_locked(&mut st).await?;
+        self.http()?.set_cross_signing(&req).await?;
+        self.refresh_keys_locked(&mut st, me).await?;
+        if st.local.recovery_key.is_some()
+            && let Err(e) = self.auto_backup_locked(&mut st).await
+        {
+            tracing::warn!(%e, "refreshing the key backup after a reset failed");
+        }
+        self.persist_locked(&mut st).await?;
+        self.publish_locked(&st);
+        drop(st);
+        self.sync_all().await;
+        Ok(())
     }
 
     // ── verification & devices ────────────────────────────────────────────

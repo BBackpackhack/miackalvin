@@ -198,18 +198,79 @@ button.instance-chip:hover { border-color: var(--accent); background: var(--bg-h
   .passkey-row { flex-wrap: wrap; }
   .passkey-actions { width: 100%; justify-content: flex-end; }
 }
+.settings-mobile-bar { display: none; }
+/* Phones: every settings view (user, server, channel, instance admin) is a
+   menu of sections, and each section opens as its own page with a back bar.
+   See components/settings_shell.rs. */
 @media (max-width: 900px) {
-  .settings { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-  .settings-nav { padding: var(--sp-3); justify-content: flex-start; }
-  .settings-nav { padding-right: 64px; }
-  .settings-nav nav { width: 100%; flex-direction: row; overflow-x: auto; scrollbar-width: none; gap: 4px; }
-  .settings-nav nav::-webkit-scrollbar { display: none; }
-  .settings-nav nav > * { white-space: nowrap; flex: none; }
-  .settings-nav h4 { display: none; }
-  .settings-content { padding: var(--sp-4); padding-bottom: max(var(--sp-5), env(safe-area-inset-bottom)); }
-  .settings-close { position: fixed; top: 8px; right: 12px; padding: 0; z-index: 2; }
-  .settings-close .esc-hint, .settings-close span { display: none; }
+  .settings, .admin-settings, .settings:has(.profile-editor) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); animation: none; }
+  .settings .settings-close { display: none; }
+  .settings .settings-mobile-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    min-height: calc(var(--header-h) + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) var(--sp-1) 0 var(--sp-1);
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-chat);
+  }
+  .settings .settings-mobile-bar .icon-btn { width: 44px; height: 44px; flex: none; }
+  .settings .settings-mobile-bar h2 { font-size: 1.05rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .settings .settings-nav .settings-mobile-bar { position: sticky; top: 0; z-index: 2; padding-left: var(--sp-4); background: var(--bg-sidebar); }
+
+  /* menu */
+  .settings.show-menu, .settings.show-menu:has(.profile-editor) { grid-template-rows: minmax(0, 1fr); }
+  .settings.show-menu .settings-content, .settings.show-menu .settings-page-bar { display: none; }
+  .settings.show-menu .settings-nav {
+    display: block;
+    padding: 0 0 max(var(--sp-4), env(safe-area-inset-bottom));
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .settings .settings-nav nav { width: 100%; flex-direction: column; overflow: visible; gap: 2px; padding: var(--sp-2) var(--sp-3); }
+  .settings .settings-nav nav > * { white-space: normal; flex: none; }
+  .settings .settings-nav h4 { display: block; padding: var(--sp-4) var(--sp-3) 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .settings .settings-nav .nav-sub { padding: var(--sp-4) var(--sp-3) 6px; }
+  .settings .settings-nav nav button {
+    min-height: 50px;
+    padding: 0 var(--sp-3);
+    gap: var(--sp-3);
+    font-size: 1rem;
+    border-radius: var(--radius-md);
+    color: var(--text-normal);
+  }
+  .settings .settings-nav nav button .icon { width: 20px; height: 20px; color: var(--text-muted); }
+  .settings .settings-nav nav button:not(.danger)::after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    margin-left: auto;
+    border-right: 2px solid var(--text-faint);
+    border-top: 2px solid var(--text-faint);
+    transform: rotate(45deg);
+    flex: none;
+  }
+  .settings .settings-nav button.danger .icon { color: var(--danger); }
+  .settings .settings-nav button[aria-current="page"] { background: transparent; color: var(--text-normal); }
+  .settings .settings-nav button:active { background: var(--bg-active); }
+  .settings .settings-nav .divider { margin: var(--sp-2) var(--sp-3); }
+
+  /* page */
+  .settings:not(.show-menu) .settings-nav { display: none; }
+  .settings:not(.show-menu) .settings-content { animation: settings-page-in var(--motion-normal) var(--ease-out); }
+  .settings .settings-content {
+    padding: var(--sp-4) var(--sp-4) max(var(--sp-8), calc(env(safe-area-inset-bottom) + var(--sp-6)));
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .admin-settings .settings-content { padding-bottom: max(96px, calc(env(safe-area-inset-bottom) + 72px)); }
+  /* The page bar already shows the section title. */
+  .settings .settings-content > h1:first-child { display: none; }
+  .admin-settings .settings-content > .row:first-child:has(> h1) { margin-bottom: var(--sp-3); }
+  .admin-settings .settings-content > .row:first-child > h1 { display: none; }
+  .gs-lead { margin-top: 0; }
 }
+@keyframes settings-page-in { from { transform: translateX(20px); opacity: 0.5; } to { transform: none; opacity: 1; } }
 
 /* Theme gallery */
 .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: var(--sp-3); }

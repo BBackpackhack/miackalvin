@@ -261,6 +261,7 @@ pub const EN: super::Table = &[
     ("shortcuts.title", "Keyboard shortcuts"),
     // settings
     ("settings.title", "Settings"),
+    ("common.back", "Back"),
     ("settings.user", "User settings"),
     ("settings.app", "App settings"),
     ("settings.account", "My Account"),
@@ -829,6 +830,12 @@ pub const EN: super::Table = &[
         "Store it somewhere safe, like a password manager. It is shown only once, and nobody — including the server's operator — can recover it for you.",
     ),
     ("e2ee.recovery.download", "Download"),
+    ("e2ee.recovery.email", "Email it to myself"),
+    ("e2ee.recovery.email_again", "Email me an unlock link"),
+    (
+        "e2ee.recovery.email_hint",
+        "Emailing it sends the key and a one-tap unlock link from your own mail app; the server never sees it. Anyone who can read that inbox could unlock your chats.",
+    ),
     ("e2ee.recovery.saved", "I've saved it"),
     (
         "e2ee.recovery.confirm",
@@ -858,6 +865,121 @@ pub const EN: super::Table = &[
         "e2ee.restore.done",
         "Restored {count} messages from your key backup.",
     ),
+    // e2ee: device setup (unlock on a new device without the old one)
+    (
+        "e2ee.setup.banner.unlock",
+        "Unlock encrypted chats on this device.",
+    ),
+    ("e2ee.setup.banner.unlock_action", "Unlock"),
+    (
+        "e2ee.setup.banner.unverified",
+        "Verify this device to use all your encrypted chats.",
+    ),
+    ("e2ee.setup.banner.unverified_action", "Set up"),
+    (
+        "e2ee.setup.banner.backup",
+        "Save a recovery key to use encrypted chats on your other devices.",
+    ),
+    ("e2ee.setup.banner.backup_action", "Save key"),
+    (
+        "e2ee.setup.banner.approve_one",
+        "“{device}” is waiting for your approval.",
+    ),
+    (
+        "e2ee.setup.banner.approve_many",
+        "{count} of your devices are waiting for approval.",
+    ),
+    ("e2ee.setup.banner.approve_action", "Review"),
+    ("e2ee.setup.not_now", "Not now"),
+    ("e2ee.setup.title", "Set up encryption on this device"),
+    (
+        "e2ee.setup.subtitle",
+        "Verify this device so your friends' apps trust it and you can read your message history.",
+    ),
+    ("e2ee.setup.tab.unlock", "Recovery key"),
+    ("e2ee.setup.tab.approve", "Another device"),
+    ("e2ee.setup.tab.reset", "Reset"),
+    (
+        "e2ee.setup.unlock.body",
+        "Enter the recovery key (or passphrase) you saved when you set up your key backup. This verifies this device and restores your message history — your other devices don't need to be on.",
+    ),
+    ("e2ee.setup.unlock.hint", "Spaces and dashes don't matter."),
+    ("e2ee.setup.unlock.button", "Unlock this device"),
+    (
+        "e2ee.setup.unlock.from_link",
+        "Your recovery key was filled in from the link in your email. Unlock to verify this device and restore your message history.",
+    ),
+    (
+        "e2ee.setup.link_already",
+        "This device is already set up for encrypted chats.",
+    ),
+    (
+        "e2ee.setup.unlocked_plain",
+        "This device is verified. Your friends' apps will trust it from now on.",
+    ),
+    (
+        "e2ee.setup.unlocked",
+        "This device is verified. {count} messages were restored from your backup.",
+    ),
+    (
+        "e2ee.setup.unlocked_history_only",
+        "{count} messages were restored, but the backup holds an older security key, so this device isn't verified. Save a new recovery key on a verified device, or reset below.",
+    ),
+    (
+        "e2ee.setup.approve.body",
+        "If another of your devices is already set up, you can approve this one from there:",
+    ),
+    (
+        "e2ee.setup.approve.step1",
+        "On that device, open Settings → Privacy & Safety → Encryption.",
+    ),
+    (
+        "e2ee.setup.approve.step2",
+        "Under “Your encrypted devices”, find “{device}” and press Verify.",
+    ),
+    (
+        "e2ee.setup.approve.step3",
+        "Check that the fingerprint it shows matches the one below.",
+    ),
+    (
+        "e2ee.setup.approve.waiting",
+        "Waiting for approval… this updates automatically.",
+    ),
+    (
+        "e2ee.setup.approved",
+        "This device was approved and is now verified.",
+    ),
+    (
+        "e2ee.setup.reset.body",
+        "Lost the device that held your keys and have no recovery key? Make a new security key on this device instead.",
+    ),
+    (
+        "e2ee.setup.reset.effect1",
+        "Your other devices stop being trusted until you unlock them with the new key.",
+    ),
+    (
+        "e2ee.setup.reset.effect2",
+        "Friends who verified you will see that your key changed and need to verify you again.",
+    ),
+    (
+        "e2ee.setup.reset.effect3",
+        "Messages from before can't be read here unless a backup has them.",
+    ),
+    ("e2ee.setup.reset.confirm", "Type {word} to confirm."),
+    ("e2ee.setup.reset.confirm_label", "Confirmation"),
+    ("e2ee.setup.reset_word", "RESET"),
+    ("e2ee.setup.reset.button", "Reset security key"),
+    (
+        "e2ee.setup.reset_done",
+        "New security key created. This device is verified.",
+    ),
+    (
+        "e2ee.setup.done.backup_hint",
+        "Save a recovery key now so your next device can unlock without this one.",
+    ),
+    ("e2ee.setup.done.backup_button", "Save a recovery key"),
+    ("e2ee.setup.done.close", "Done"),
+    ("e2ee.state.unlock", "Unlock"),
     ("e2ee.notices", "Security key changes"),
     ("e2ee.notices.none", "No recent changes."),
     (

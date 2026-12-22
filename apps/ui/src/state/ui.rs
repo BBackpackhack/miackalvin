@@ -107,7 +107,14 @@ impl UiState {
                     .is_none_or(|w| w > 1180.0),
             ),
             pins_open: RwSignal::new(false),
-            nav_open: RwSignal::new(false),
+            // Phones start on the drawer (servers, DMs); opening a
+            // conversation (or the restored last view) closes it.
+            nav_open: RwSignal::new(
+                web_sys::window()
+                    .and_then(|w| w.inner_width().ok())
+                    .and_then(|v| v.as_f64())
+                    .is_some_and(|w| w <= 760.0),
+            ),
             modal: RwSignal::new(None),
             settings: RwSignal::new(None),
             palette: RwSignal::new(false),

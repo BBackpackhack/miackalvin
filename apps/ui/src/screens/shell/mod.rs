@@ -37,7 +37,11 @@ pub fn Shell() -> impl IntoView {
             on:touchstart=move |ev| swipe::start(&ev)
             on:touchend=move |ev| swipe::end(ctx, &ev)
         >
-            <banner::ConnectionBanner/>
+            <div class="shell-top">
+                <banner::ConnectionBanner/>
+                // e2ee: unlock / approve / back up prompts for this device
+                <crate::screens::e2ee::DeviceSetupBanner/>
+            </div>
             <Show when=ready fallback=|| view! { <ShellLoading/> }>
                 <rail::GuildRail/>
                 <aside class="sidebar" aria-label=t!("a11y.channels")>

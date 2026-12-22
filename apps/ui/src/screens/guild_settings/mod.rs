@@ -213,9 +213,13 @@ pub fn GuildSettingsView(guild: GuildId, section: &'static str) -> impl IntoView
     });
     let close = move || ctx.ui.modal.set(None);
     let node = NodeRef::<leptos::html::Div>::new();
+    // Phones: the section list first, unless opened at a specific section.
+    let show_menu = crate::components::settings_shell::start_on_menu(section != "overview");
+    let page_title =
+        Signal::derive(move || shown().map(|s| s.label().to_string()).unwrap_or_default());
     view! {
         <div
-            class="settings admin-settings"
+            class=crate::components::settings_shell::settings_class("settings admin-settings", show_menu)
             role="dialog"
             aria-modal="true"
             aria-label=t!("gs.title")
@@ -227,7 +231,8 @@ pub fn GuildSettingsView(guild: GuildId, section: &'static str) -> impl IntoView
             }
         >
             <div class="settings-nav">
-                <nav aria-label=t!("gs.title")>
+                <SettingsMenuBar title=t!("gs.title").to_string() on_close=move |_| close()/>
+                <nav aria-label=t!("gs.title") on:click=crate::components::settings_shell::nav_click(show_menu)>
                     <h4 class="ellipsis" title=name>{name}</h4>
                     {move || {
                         let (perms, owner, _) = access();
@@ -252,6 +257,7 @@ pub fn GuildSettingsView(guild: GuildId, section: &'static str) -> impl IntoView
                     }}
                 </nav>
             </div>
+            <SettingsPageBar show_menu=show_menu title=page_title on_close=move |_| close()/>
             <div class="settings-content">
                 {move || match shown() {
                     None => view! { <EmptyState title=t!("gs.no_access").to_string() body=t!("gs.no_access.body")/> }.into_any(),

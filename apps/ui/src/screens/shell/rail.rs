@@ -55,7 +55,7 @@ pub fn GuildRail() -> impl IntoView {
                     data-tooltip=t!("shell.direct_messages")
                     data-tooltip-pos="right"
                     aria-current=move || home_selected().then_some("page")
-                    on:click=move |_| ctx.open_home()
+                    on:click=move |_| ctx.open_home_from_rail()
                 >
                     <LogoMark size=30/>
                     {move || {

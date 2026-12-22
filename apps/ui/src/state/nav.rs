@@ -89,6 +89,14 @@ impl AppCtx {
         self.remember_view(None, None);
     }
 
+    /// The Home button in the server rail. On phones the drawer *is* the DM
+    /// list, so it stays open for picking a conversation.
+    pub fn open_home_from_rail(&self) {
+        let keep_drawer = self.ui.nav_open.get_untracked() && crate::platform::is_narrow();
+        self.open_home();
+        self.ui.nav_open.set(keep_drawer);
+    }
+
     /// Open (or create) a DM with a user.
     pub fn open_dm(&self, user: UserId) {
         let this = *self;

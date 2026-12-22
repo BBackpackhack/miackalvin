@@ -59,15 +59,25 @@ pub fn InstanceAdminView() -> impl IntoView {
     let node = NodeRef::<leptos::html::Div>::new();
     let allowed_memo = Memo::new(move |_| is_instance_admin(&ctx));
     let allowed = move || allowed_memo.get();
+    let show_menu = crate::components::settings_shell::start_on_menu(false);
+    let page_title = Signal::derive(move || {
+        let s = sec.get();
+        SECTIONS
+            .iter()
+            .find(|(x, _, _)| *x == s)
+            .map(|(_, k, _)| crate::i18n::tr(k).to_string())
+            .unwrap_or_default()
+    });
     view! {
-        <div class="settings admin-settings instance-admin" role="dialog" aria-modal="true" aria-label=t!("admin.panel") node_ref=node
+        <div class=crate::components::settings_shell::settings_class("settings admin-settings instance-admin", show_menu) role="dialog" aria-modal="true" aria-label=t!("admin.panel") node_ref=node
             on:keydown=move |ev: web_sys::KeyboardEvent| {
                 if let Some(el) = node.get() {
                     crate::components::modal::trap_tab(&el.into(), &ev);
                 }
             }>
             <div class="settings-nav">
-                <nav aria-label=t!("admin.panel")>
+                <SettingsMenuBar title=t!("admin.panel").to_string() on_close=move |_| ctx.ui.modal.set(None)/>
+                <nav aria-label=t!("admin.panel") on:click=crate::components::settings_shell::nav_click(show_menu)>
                     <h4>{t!("admin.panel")}</h4>
                     {SECTIONS.iter().copied().map(|(s, key, icon)| view! {
                         <button aria-current=move || (sec.get() == s).then_some("page") on:click=move |_| sec.set(s)>
@@ -76,6 +86,7 @@ pub fn InstanceAdminView() -> impl IntoView {
                     }).collect_view()}
                 </nav>
             </div>
+            <SettingsPageBar show_menu=show_menu title=page_title on_close=move |_| ctx.ui.modal.set(None)/>
             <div class="settings-content">
                 {move || if !allowed() {
                     view! { <EmptyState title=t!("gs.no_access").to_string() body=t!("admin.not_admin")/> }.into_any()

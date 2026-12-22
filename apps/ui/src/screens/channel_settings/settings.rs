@@ -113,27 +113,39 @@ pub fn ChannelSettingsModal(
         });
     };
     let node = NodeRef::<leptos::html::Div>::new();
+    let show_menu = crate::components::settings_shell::start_on_menu(section != "overview");
+    let page_title = Signal::derive(move || {
+        match shown() {
+            Some(Sec::Overview) => t!("gs.overview"),
+            Some(Sec::Permissions) => t!("cs.permissions"),
+            Some(Sec::Webhooks) => t!("gs.webhooks"),
+            None => t!("cs.title"),
+        }
+        .to_string()
+    });
     view! {
-        <div class="settings admin-settings" role="dialog" aria-modal="true" aria-label=t!("cs.title") node_ref=node
+        <div class=crate::components::settings_shell::settings_class("settings admin-settings", show_menu) role="dialog" aria-modal="true" aria-label=t!("cs.title") node_ref=node
             on:keydown=move |ev: web_sys::KeyboardEvent| {
                 if let Some(el) = node.get() {
                     crate::components::modal::trap_tab(&el.into(), &ev);
                 }
             }>
             <div class="settings-nav">
-                <nav aria-label=t!("cs.title")>
+                <SettingsMenuBar title=t!("cs.title").to_string() on_close=move |_| on_close.run(())/>
+                <nav aria-label=t!("cs.title") on:click=crate::components::settings_shell::nav_click(show_menu)>
                     <h4 class="ellipsis">{move || ch().map(|c| if is_category { c.name.to_uppercase() } else { format!("# {}", c.name) }).unwrap_or_default()}</h4>
                     {nav(Sec::Overview, t!("gs.overview"), IconName::Settings)}
                     {nav(Sec::Permissions, t!("cs.permissions"), IconName::Shield)}
                     {nav(Sec::Webhooks, t!("gs.webhooks"), IconName::External)}
                     <div class="divider"></div>
                     <Show when=move || perms().contains(Permissions::MANAGE_CHANNELS)>
-                        <button class="danger" on:click=move |_| confirm_delete.set(true)>
+                        <button class="danger" data-keep-menu="" on:click=move |_| confirm_delete.set(true)>
                             <Icon name=IconName::Trash class="icon-sm"/>{if is_category { t!("cs.delete_category") } else { t!("cs.delete_channel") }}
                         </button>
                     </Show>
                 </nav>
             </div>
+            <SettingsPageBar show_menu=show_menu title=page_title on_close=move |_| on_close.run(())/>
             <div class="settings-content">
                 {move || match shown() {
                     None => view! { <EmptyState title=t!("gs.no_access").to_string() body=t!("gs.no_access.body")/> }.into_any(),

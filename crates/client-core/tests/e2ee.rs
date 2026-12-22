@@ -1089,3 +1089,72 @@ async fn restore_does_not_sign_a_server_substituted_device_key() {
             .unwrap();
     assert!(sig.is_none(), "the ghost key was cross-signed");
 }
+
+/// Lost the only device holding the security key, with no backup: a new
+/// device resets the key, verifies itself, and keeps chatting. Devices
+/// signed by the old key drop out until they are set up again.
+#[tokio::test]
+async fn reset_security_key_on_a_new_device_without_the_old_one() {
+    let srv = TestServer::start().await;
+    let mut devs = users(&srv, &["alice", "bob"]).await;
+    let bob = devs.pop().unwrap();
+    let alice = devs.pop().unwrap();
+    let ch = dm(&alice, &bob).await;
+    let bob_id = bob.user_id();
+    let b1 = bob.device_id().await;
+
+    let bob2 = device(
+        &srv,
+        "bob-2",
+        login(&srv, "bob", "bob phone").await,
+        MemoryCryptoStore::new(),
+        config("bob phone"),
+    )
+    .await;
+    bob2.member_of(ch).await;
+    let before = bob2.client.store().read(|s| s.e2ee().clone());
+    assert!(!before.holds_master_key);
+    assert!(!before.device.unwrap().cross_signed);
+    let old_fp = before.master_fingerprint.clone().unwrap();
+
+    // Bob's old computer is gone for good.
+    bob.shutdown();
+    bob2.e2ee.reset_security_key().await.unwrap();
+
+    let after = bob2.client.store().read(|s| s.e2ee().clone());
+    assert!(after.holds_master_key);
+    assert!(after.device.clone().unwrap().cross_signed);
+    assert_ne!(after.master_fingerprint.unwrap(), old_fp);
+    let old = after
+        .users
+        .get(&bob_id)
+        .and_then(|u| u.devices.iter().find(|d| d.id == b1))
+        .map(|d| d.signature);
+    assert_eq!(
+        old,
+        Some(miackalvin_client_core::e2ee::DeviceSignature::Invalid),
+        "the old device's signature no longer counts"
+    );
+
+    // The old device leaves the conversation; the new one keeps working.
+    until("old device removed from the group", || async {
+        !alice
+            .e2ee
+            .group_members(ch)
+            .await
+            .iter()
+            .any(|(_, d)| *d == b1)
+    })
+    .await;
+    let m = alice.send(ch, "still here?").await;
+    bob2.sees_text(m.id, "still here?").await;
+    let r = bob2.send(ch, "yep, from my phone").await;
+    alice.sees_text(r.id, "yep, from my phone").await;
+
+    // Alice can verify the new key and keep sending: bob-2 is signed by it.
+    alice.e2ee.refresh_user(bob_id).await.unwrap();
+    alice.e2ee.safety_number(bob_id).await.unwrap();
+    alice.e2ee.set_verified(bob_id, true).await.unwrap();
+    let v = alice.send(ch, "verified you").await;
+    bob2.sees_text(v.id, "verified you").await;
+}

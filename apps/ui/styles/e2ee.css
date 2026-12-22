@@ -121,3 +121,40 @@
   .e2ee-digits { grid-template-columns: repeat(3, auto); font-size: 0.95rem; }
   .e2ee-qr { width: 140px; height: 140px; }
 }
+
+/* ── device setup dialog ─────────────────────────────────────────────── */
+.device-setup .setup-steps {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+}
+.device-setup .setup-step {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.device-setup .setup-step:hover { color: var(--text-heading); }
+.device-setup .setup-step[aria-selected="true"] { background: var(--bg-active); color: var(--text-heading); box-shadow: var(--shadow-sm); }
+.device-setup .setup-list { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; }
+.device-setup .setup-list.warn li::marker { color: var(--warning); }
+.device-setup .setup-waiting { display: flex; align-items: center; gap: 10px; color: var(--text-muted); font-size: 0.85rem; }
+.device-setup .setup-primary { width: 100%; justify-content: center; min-height: 40px; }
+.device-setup .setup-done { align-items: center; text-align: center; }
+.device-setup .setup-done-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success); }
+.device-setup .setup-done-icon .icon { width: 28px; height: 28px; }
+@media (max-width: 560px) {
+  .device-setup .setup-step .icon { display: none; }
+}

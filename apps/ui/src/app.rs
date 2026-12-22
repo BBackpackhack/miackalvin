@@ -339,6 +339,8 @@ fn install_desktop_bridge(ctx: AppCtx) {
 
 #[component]
 pub fn App() -> impl IntoView {
+    // e2ee: a `#unlock=…` link from the user's own email (new device setup)
+    crate::screens::e2ee::capture_unlock_link();
     let accounts = Arc::new(Accounts::load(platform::kv(), platform::secrets()));
     let appearance = cached_appearance().unwrap_or_else(|| {
         Appearance::first_run(

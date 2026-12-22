@@ -7,6 +7,7 @@ use leptos::prelude::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum IconName {
     Hash,
+    Mail,
     Volume,
     Megaphone,
     Forum,
@@ -315,6 +316,10 @@ fn paths(name: IconName) -> &'static [&'static str] {
             "M20 12h2",
             "M4.9 19.1l1.4-1.4",
             "M17.7 6.3l1.4-1.4",
+        ],
+        Mail => &[
+            "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z",
+            "m22 7-10 6L2 7",
         ],
         Inbox => &[
             "M22 12h-6l-2 3h-4l-2-3H2",

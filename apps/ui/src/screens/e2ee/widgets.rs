@@ -172,12 +172,23 @@ pub fn E2eeChannelBanner(channel: ChannelId) -> impl IntoView {
             if state_line.is_none() && notices.is_empty() {
                 return None;
             }
+            // Not verified here yet: unlocking is usually the way in.
+            let can_unlock = {
+                let v = super::view(&ctx);
+                matches!(
+                    super::setup::prompt_for(&v, ctx.me()),
+                    Some(super::setup::Prompt::Unlock | super::setup::Prompt::NoBackup)
+                )
+            };
             Some(view! {
                 <div class="e2ee-banner" role="status">
                     {state_line.map(|(kind, text)| view! {
                         <div class=format!("e2ee-banner-row {kind}")>
                             <Icon name=IconName::Lock class="icon-sm"/>
                             <span class="grow">{text}</span>
+                            {can_unlock.then(|| view! {
+                                <Button size=Size::Sm variant=Variant::Secondary on_click=move |_| super::open_device_setup()>{t!("e2ee.state.unlock")}</Button>
+                            })}
                         </div>
                     })}
                     {notices.into_iter().rev().take(3).map(|n| {

@@ -12,11 +12,15 @@
 
 mod attachments;
 mod settings;
+mod setup;
+mod unlock_link;
 mod verify;
 mod widgets;
 
 pub use attachments::E2eeAttachments;
 pub use settings::EncryptionSettings;
+pub use setup::{DeviceSetupBanner, open_device_setup};
+pub use unlock_link::capture as capture_unlock_link;
 pub use verify::VerifyModal;
 pub use widgets::{
     DmShield, E2eeChannelBanner, E2eeHeaderBadge, E2eeShield, E2eeToggle, MemberShield,
@@ -162,7 +166,19 @@ pub fn E2eeOverlays() -> impl IntoView {
     }
     view! {
         {move || target.get().map(|u| view! { <VerifyModal user=u on_close=close/> })}
+        <setup::DeviceSetupOverlay/>
     }
+}
+
+/// Open the user's mail app with an unlock link for `key` (see `unlock_link`).
+fn email_unlock_link(ctx: &AppCtx, key: &str) {
+    let base = ctx
+        .client()
+        .map(|c| c.http().base_url().to_string())
+        .filter(|b| b.starts_with("http"))
+        .unwrap_or_else(crate::platform::origin);
+    let to = ctx.peek(|s| s.me().and_then(|u| u.email.clone()));
+    unlock_link::send(to.as_deref(), &base, key);
 }
 
 /// Display name for notices / dialogs.

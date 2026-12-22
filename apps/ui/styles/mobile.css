@@ -1,0 +1,172 @@
+/*
+ * Phones and touch screens. Loaded last so it can refine the desktop
+ * layout: bottom sheets instead of floating popups, a message action sheet
+ * instead of the hover toolbar, bigger touch targets, safe areas.
+ */
+
+/* ── touch (any width) ─────────────────────────────────────────────────── */
+@media (hover: none) {
+  /* Tooltips are a hover affordance: on touch they only ever got stuck. */
+  .tooltip-layer { display: none !important; }
+  /* Desktop-only hints. */
+  .xp-preview > .faint { visibility: hidden; }
+  .md-codeblock-copy { opacity: 1; }
+  .kbd-hint { display: none !important; }
+}
+
+@media (max-width: 760px) {
+  :root { --header-h: 52px; }
+  body { overscroll-behavior: none; }
+
+  /* ── top bar (connection + device setup banners) ── */
+  .shell-top { padding-top: env(safe-area-inset-top); background: var(--bg-chat); }
+  .setup-banner { padding-left: var(--sp-3); font-size: 0.82rem; }
+  .setup-banner-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+  /* ── navigation drawer: wider, edge to edge, safe areas ── */
+  .shell.nav-open > .rail { padding-top: max(12px, env(safe-area-inset-top)); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .shell.nav-open > .sidebar {
+    width: calc(100vw - var(--rail-w) - 40px);
+    max-width: 340px;
+    padding-top: env(safe-area-inset-top);
+  }
+  .sidebar .sidebar-header { min-height: var(--header-h); }
+  .channel-item, .dm-item { min-height: 44px; font-size: 1rem; }
+  .channel-item .channel-actions { display: none !important; }
+  .channel-category { padding-top: 8px; padding-bottom: 8px; }
+  .dm-search { height: 40px; font-size: 0.95rem; }
+  .user-panel .icon-btn { width: 40px; height: 40px; }
+
+  /* ── member list drawer ── */
+  .members { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+  .member-item { min-height: 48px; }
+
+  /* ── chat header ── */
+  .main-header { padding-left: 4px; }
+  .main-header .icon-btn { width: 40px; height: 40px; }
+  .main-header .channel-title h1 { font-size: 1.05rem; }
+
+  /* Friends: tabs scroll horizontally with a fade hinting there's more. */
+  .friends-home .main-header .tabs {
+    -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent);
+    mask-image: linear-gradient(90deg, #000 85%, transparent);
+    padding-right: 24px;
+  }
+  .friends-home .main-header .tab { min-height: 36px; }
+
+  /* ── messages ── */
+  .message { padding-right: var(--sp-3); }
+  .message .hover-time { display: none; }
+  .md-codeblock { max-width: 100%; }
+  .attachment-image { max-width: 100%; }
+
+  /* ── composer: no dead band below it, clears the home indicator ── */
+  .composer-wrap { padding: 0 var(--sp-2); }
+  .typing-line { height: 18px; padding-left: var(--sp-4); font-size: 0.75rem; }
+  .typing-line:empty { height: 4px; }
+  .composer-row .icon-btn { width: 40px; height: 40px; }
+
+  /* ── dialogs become bottom sheets ── */
+  .modal-backdrop { place-items: end center; padding: 0; padding-top: env(safe-area-inset-top); }
+  .modal:not(.modal-full) {
+    width: 100% !important;
+    max-width: none;
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top));
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    border-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    animation: sheet-up var(--motion-normal) var(--ease-out);
+  }
+  .modal:not(.modal-full)::before {
+    /* grab handle */
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    width: 36px;
+    height: 4px;
+    margin-left: -18px;
+    border-radius: 2px;
+    background: var(--text-faint);
+    opacity: 0.5;
+  }
+  .modal-header { padding: var(--sp-5) var(--sp-4) var(--sp-2); padding-right: 52px; }
+  .modal-body { padding-left: var(--sp-4); padding-right: var(--sp-4); }
+  .modal-footer { padding: var(--sp-3) var(--sp-4); }
+  .modal-footer .btn { flex: 1; justify-content: center; min-height: 44px; }
+  .modal-close { top: 10px; right: 8px; }
+
+  /* Profile card and context menus: bottom sheets with a scrim. */
+  .popover.popout-layer,
+  .popover:has(> .menu) {
+    left: 0 !important;
+    right: 0;
+    top: auto !important;
+    bottom: 0;
+    width: 100% !important;
+    max-width: none;
+    max-height: 85dvh;
+    overflow-y: auto;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    border-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    box-shadow: 0 0 0 100vmax var(--bg-overlay), var(--shadow-lg);
+    animation: sheet-up var(--motion-normal) var(--ease-out);
+  }
+  .popover:has(> .menu) { padding: 10px 8px max(10px, env(safe-area-inset-bottom)); }
+  .popover > .menu .menu-item { min-height: 48px; font-size: 1rem; padding: 0 var(--sp-3); }
+  .popover > .menu .menu-item:is(:hover, .focused):not(:active) { background: transparent; color: var(--text-normal); }
+  .popover > .menu .menu-item:active { background: var(--bg-active); color: var(--text-heading); }
+  .popover > .menu .menu-item.danger:is(:hover, .focused):not(:active) { color: var(--danger); }
+  .popover > .menu .menu-hint { display: none; }
+
+  /* Expression picker fills the width above the composer. */
+  .xp-pop { left: 4px !important; right: 4px !important; width: auto !important; }
+
+  /* ── settings ── */
+  .settings-content .card { padding: var(--sp-3); }
+  .settings-section { margin-bottom: var(--sp-6); }
+}
+
+/* ── message actions: a sheet at the bottom on touch phones ─────────────── */
+@media (hover: none) and (max-width: 760px) {
+  .message:focus-within .message-toolbar {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    top: auto;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    z-index: 120;
+    justify-content: space-around;
+    gap: 4px;
+    padding: 8px;
+    border-radius: var(--radius-lg);
+    box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.35), var(--shadow-lg);
+    animation: sheet-up var(--motion-normal) var(--ease-out);
+  }
+  .message-toolbar .icon-btn {
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    width: auto;
+    height: auto;
+    min-height: 56px;
+    padding: 6px 2px;
+    border-radius: var(--radius-md);
+  }
+  .message-toolbar .icon-btn .icon { width: 22px; height: 22px; }
+  .message-toolbar .icon-btn::after {
+    content: attr(aria-label);
+    font-size: 0.7rem;
+    font-weight: 600;
+    line-height: 1.1;
+    color: var(--text-muted);
+  }
+  .message-toolbar .icon-btn.danger::after { color: var(--danger); }
+  .message:focus-within { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+}
+
+@keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .modal, .popover, .message-toolbar, .settings-content { animation: none !important; }
+}
